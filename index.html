@@ -97,6 +97,20 @@
 
   .detalhe td{background:#f7faf8;padding:0}
   input:focus,select:focus{outline:2px solid var(--verde-folha);outline-offset:1px}
+  /* fundo verde da marca */
+  body{background:var(--verde-saldao)}
+  main .barra > .muted, main > section > p.muted, .sobre-verde{color:#d7e6dc}
+  .abas{border-bottom-color:rgba(248,248,248,.2)}
+  .aba{color:#cfe0d5} .aba:hover{color:#fff}
+  .aba.on{color:#fff;border-color:var(--branco-logo)}
+  .chip{border-color:transparent}
+  .chip.on{background:var(--verde-noite);color:#fff;border-color:var(--branco-logo)}
+  .kpi{border-color:transparent}
+  .kpi.destaque{border-color:var(--verde-noite);box-shadow:inset 4px 0 0 var(--verde-noite)}
+  .item.apagado{opacity:.62}
+  .item.apagado .nome{text-decoration:line-through}
+  .item .nota{font-size:12px;color:var(--muted)}
+  .reg-tipo{white-space:nowrap}
   .itens{padding:12px 14px 14px 34px;display:grid;gap:8px}
   .item{display:grid;grid-template-columns:52px 1fr auto auto;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
   .thumb{width:52px;height:52px;border-radius:8px;object-fit:cover;background:var(--gray-bg);display:grid;place-items:center;color:var(--muted);font-size:20px}
@@ -188,6 +202,7 @@
       <button class="aba" data-aba="reservas">Todas as reservas</button>
       <button class="aba" data-aba="dias">Por dia</button>
       <button class="aba" data-aba="conferir">Conferir <span class="badge hide" id="badge-conf"></span></button>
+      <button class="aba" data-aba="registro">Registro do robô</button>
     </nav>
 
     <section id="conteudo"></section>
@@ -229,7 +244,7 @@
   }
   function stChip(status) {
     const cls = status === 'Reservado' ? 'res' : status.startsWith('Fila') ? 'fila' : status === 'Cancelada' ? 'canc' : 'conf';
-    return `<span class="st ${cls}">${esc(status)}</span>`;
+    return `<span class="st ${cls}">${esc(status === 'Cancelada' ? 'Cancelado (desistiu)' : status)}</span>`;
   }
   const pgChip = r => `<button class="pg ${r.pagamento}" data-acao="pagar" data-id="${r.id}" title="Clique para alternar">${r.pagamento === 'pago' ? '✓ Pago' : 'Pendente'}</button>`;
 
@@ -243,6 +258,7 @@
     editando: null,
     filtroStatus: 'todos',
     filtroPg: 'todos',
+    registro: [],
   };
 
   // ---------------- período ----------------
@@ -282,6 +298,8 @@
       if (data.length < 1000) break;
     }
     S.todas = todas;
+    const reg = await sb.from('capturas').select('*').order('criado_em', { ascending: false }).limit(2000);
+    S.registro = reg.error ? [] : reg.data;
     $('#atualizado').textContent = 'Atualizado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     render();
   }
@@ -289,7 +307,6 @@
   function agruparCompradores(lista) {
     const m = new Map();
     for (const r of lista) {
-      if (!r.vencedora && !ehConferir(r)) continue;
       const c = m.get(r.comprador_id) || { id: r.comprador_id, nome: r.comprador, nomeWhats: r.nome_whatsapp, apelido: r.apelido, telefone: r.telefone, itens: [], qtd: 0, total: 0, pago: 0, pendente: 0, conferir: 0, ultima: r.reservado_em };
       c.itens.push(r);
       if (r.vencedora) {
@@ -331,11 +348,12 @@
       <div class="kpi destaque"><small>Valor reservado</small><b>${brl(total)}</b></div>
       <div class="kpi"><small>Recebido</small><b style="color:var(--ok)">${brl(pago)}</b></div>
       <div class="kpi"><small>A receber</small><b style="color:var(--warn)">${brl(total - pago)}</b></div>
+      <div class="kpi"><small>Cancelados</small><b style="color:var(--muted)">${lista.filter(r => r.situacao === 'cancelada').length}</b></div>
       <div class="kpi"><small>Para conferir</small><b style="color:${nConf ? 'var(--bad)' : 'inherit'}">${nConf}</b></div>`;
     const b = $('#badge-conf'); b.textContent = nConf; b.classList.toggle('hide', !nConf);
     document.querySelectorAll('.aba').forEach(a => a.classList.toggle('on', a.dataset.aba === S.aba));
 
-    const tela = { compradores: telaCompradores, reservas: telaReservas, dias: telaDias, conferir: telaConferir }[S.aba];
+    const tela = { compradores: telaCompradores, reservas: telaReservas, dias: telaDias, conferir: telaConferir, registro: telaRegistro }[S.aba];
     $('#conteudo').innerHTML = tela(lista);
   }
 
@@ -344,16 +362,26 @@
     if (!comps.length) return `<div class="card vazio">Nenhuma reserva neste período.</div>`;
     const linhas = comps.map(c => {
       const aberto = S.abertos.has(c.id);
-      const itens = c.itens.sort((a, b) => a.reservado_em.localeCompare(b.reservado_em)).map(r => `
-        <div class="item">
+      const itens = c.itens.sort((a, b) => a.reservado_em.localeCompare(b.reservado_em)).map(r => {
+        const fila = r.situacao === 'ativa' && r.status.startsWith('Fila');
+        const canc = r.situacao === 'cancelada';
+        const nota = fila ? 'Na fila: outra pessoa reservou este carrinho antes. Não entra no total.'
+                   : canc ? 'Cancelado: o cliente desistiu. Não entra no total.' : '';
+        return `
+        <div class="item ${fila || canc ? 'apagado' : ''}">
           ${foto(r.foto_url)}
           <div>
             <div class="nome">${esc(r.carrinho || '(sem carrinho identificado)')}</div>
             <div class="quando">Reservado em ${dataHora(r.reservado_em)} · “${esc(r.texto)}”</div>
+            ${nota ? `<div class="nota">${nota}</div>` : ''}
           </div>
           <div class="num"><b>${r.valor == null ? '—' : brl(r.valor)}</b></div>
-          <div class="acoes">${stChip(r.status)} ${r.vencedora ? pgChip(r) : ''}</div>
-        </div>`).join('');
+          <div class="acoes">${stChip(r.status)} ${r.vencedora ? pgChip(r) : ''}
+            ${canc ? `<button class="btn link peq" data-acao="reativar" data-id="${r.id}">Reativar</button>`
+                   : `<button class="btn link peq" data-acao="cancelar" data-id="${r.id}" title="O cliente desistiu da compra">✕ Cancelar</button>`}
+          </div>
+        </div>`;
+      }).join('');
       const pendentes = c.itens.filter(r => r.vencedora && r.pagamento === 'pendente').length;
       return `
         <tr class="linha-comp ${aberto ? 'aberto' : ''}" data-acao="abrir" data-id="${c.id}">
@@ -452,6 +480,25 @@
       </div>`).join('')}</div>`;
   }
 
+  const TIPOS_REG = {
+    'sem-foto': ['Sem foto marcada', 'conf'],
+    'nao-vendedor': ['Não é foto dos vendedores', 'fila'],
+    'repetido': ['Repetido', 'fila'],
+    'nao-reconhecida': ['Texto não reconhecido', 'conf'],
+    'erro': ['Erro', 'conf'],
+  };
+  function telaRegistro() {
+    const termos = S.busca.toLowerCase().split(/\s+/).filter(Boolean);
+    const l = S.registro.filter(r => termos.every(t => String(r.detalhe || '').toLowerCase().includes(t)));
+    const explica = `<p class="muted" style="margin-top:0">Tudo o que o robô <b>deixou de fora</b> e o motivo. Use a busca acima com o nome do cliente (ex.: “Diego”) para entender por que um carrinho não entrou.
+      Se a pessoa reservou de um jeito que o robô não reconheceu, você pode avisar o cliente ou incluir a palavra na lista do robô.</p>`;
+    if (!l.length) return explica + `<div class="card vazio">${S.busca ? 'Nada encontrado para essa busca.' : 'Nenhum registro ainda.'}</div>`;
+    return explica + `<div class="card tabela"><table>
+      <thead><tr><th>Motivo</th><th>O que aconteceu</th></tr></thead>
+      <tbody>${l.map(r => { const [t, c] = TIPOS_REG[r.tipo] || [r.tipo, 'fila'];
+        return `<tr><td class="reg-tipo"><span class="st ${c}">${esc(t)}</span></td><td>${esc(r.detalhe)}</td></tr>`; }).join('')}</tbody></table></div>`;
+  }
+
   // ---------------- ações ----------------
   const porId = id => S.todas.find(r => r.id === Number(id));
 
@@ -466,16 +513,17 @@
 
   async function definirSituacao(id, situacao) {
     if (situacao === 'cancelada' && !confirmarAcao()) return;
-    const { error } = await sb.from('reservas').update({ situacao }).eq('id', id);
+    const { error } = await sb.from('reservas')
+      .update({ situacao, observacao: situacao === 'cancelada' ? 'Cliente desistiu' : null }).eq('id', id);
     if (error) return toast('Erro: ' + error.message);
-    toast(situacao === 'cancelada' ? 'Reserva cancelada (o próximo da fila assume)' : 'Reserva reativada');
+    toast(situacao === 'cancelada' ? 'Cancelado: cliente desistiu (se houver fila, o próximo assume)' : 'Reserva reativada');
     carregar();
   }
   // confirmação sem janela do navegador: segundo clique em até 3s
   let armado = 0;
   function confirmarAcao() {
     if (Date.now() - armado < 3000) { armado = 0; return true; }
-    armado = Date.now(); toast('Clique de novo para confirmar o cancelamento'); return false;
+    armado = Date.now(); toast('Clique de novo em Cancelar para confirmar que o cliente desistiu'); return false;
   }
 
   async function salvarConferencia(id) {
