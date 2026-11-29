@@ -6,7 +6,7 @@
 <title>Saldão Minis · Painel de Reservas</title>
 <script>
   // ====== CONFIGURAÇÃO: cole aqui os dados do seu projeto Supabase ======
-  // (Project Settings > API). Use a chave "anon public", NUNCA a service_role.
+  // (Project Settings > API). Use a Publishable key (sb_publishable_...), NUNCA a Secret key.
   window.CONFIG = {
     SUPABASE_URL: 'https://slowpebfivlgtheupliw.supabase.co/rest/v1/',
     SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNsb3dwZWJmaXZsZ3RoZXVwbGl3Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5NTkzMDIzMiwiZXhwIjoyMTExNTA2MjMyfQ.bJNNZjIu5ctLj9kCcpe-Amn4-QRNDoxQMHKQWBCr0vU'
@@ -574,9 +574,22 @@
   $('#form-login').addEventListener('submit', async e => {
     e.preventDefault();
     $('#erro-login').textContent = '';
-    const { error } = await sb.auth.signInWithPassword({ email: $('#email').value, password: $('#senha').value });
-    if (error) $('#erro-login').textContent = 'E-mail ou senha incorretos.';
-    else iniciar();
+    let error;
+    try {
+      ({ error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#senha').value }));
+    } catch (e) { error = e; }
+    if (!error) return iniciar();
+    const m = String(error.message || error);
+    const traduz = [
+      [/invalid login credentials/i, 'E-mail ou senha incorretos. Confira em Supabase > Authentication > Users (ou redefina a senha lá).'],
+      [/email not confirmed/i, 'Usuário não confirmado. No Supabase > Authentication > Users, clique no usuário e confirme o e-mail (ou crie de novo marcando "Auto Confirm User").'],
+      [/email logins are disabled|provider is not enabled|signups not allowed for this instance/i, 'O login por e-mail está desligado. Em Authentication > Sign In / Providers > Email, deixe o "Email" LIGADO; desligue só "Allow new users to sign up".'],
+      [/invalid api key|no api key|unregistered api key|invalid jwt/i, 'Chave do Supabase inválida no index.html. Use a Publishable key (sb_publishable_...) do mesmo projeto.'],
+      [/failed to fetch|networkerror|load failed/i, 'Não consegui falar com o Supabase. Confira o SUPABASE_URL no index.html (https://xxxx.supabase.co) e a internet.'],
+    ];
+    const achou = traduz.find(([re]) => re.test(m));
+    $('#erro-login').textContent = achou ? achou[1] : 'Erro do Supabase: ' + m;
+    console.log('Erro de login:', error);
   });
 
   async function iniciar() {
