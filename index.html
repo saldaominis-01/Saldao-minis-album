@@ -111,6 +111,26 @@
   .item.apagado .nome{text-decoration:line-through}
   .item .nota{font-size:12px;color:var(--muted)}
   .reg-tipo{white-space:nowrap}
+  .st.orig{background:var(--verde-nevoa);color:var(--verde-folha)}
+  .st.garagem{background:var(--warn-bg);color:var(--warn)}
+  .st.enviado{background:var(--ok-bg);color:var(--ok)}
+  .badge-ok{background:var(--branco-logo);color:var(--verde-saldao);border-radius:999px;padding:0 7px;font-size:11px;margin-left:4px;font-weight:700}
+  .resumo-pagos{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px}
+  .grupo-pago{border-bottom:1px solid var(--line);padding:12px 14px}
+  .grupo-pago:last-child{border-bottom:0}
+  .grupo-topo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+  .grupo-topo .total-linha{margin-left:auto}
+  .modal-fundo{position:fixed;inset:0;background:rgba(10,25,16,.6);z-index:30;display:grid;place-items:center;padding:16px;overflow:auto}
+  .modal{background:var(--card);border-radius:16px;width:100%;max-width:520px;padding:22px;display:grid;gap:12px;max-height:calc(100vh - 32px);overflow:auto}
+  .modal h2{margin:0;font-size:20px;color:var(--verde-saldao)}
+  .modal label{display:grid;gap:4px;font-weight:600;font-size:13px}
+  .modal label input,.modal label select{font-weight:400;width:100%}
+  .modal .linha2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .modal .rodape{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+  .modal .check{display:flex;gap:8px;align-items:center;font-weight:600}
+  .modal .check input{width:18px;height:18px;flex:none;accent-color:var(--verde-saldao)}
+  .previa-foto{width:96px;height:96px;border-radius:10px;object-fit:cover;background:var(--gray-bg)}
+  @media (max-width:640px){ .modal .linha2{grid-template-columns:1fr} }
   .itens{padding:12px 14px 14px 34px;display:grid;gap:8px}
   .item{display:grid;grid-template-columns:52px 1fr auto auto;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
   .thumb{width:52px;height:52px;border-radius:8px;object-fit:cover;background:var(--gray-bg);display:grid;place-items:center;color:var(--muted);font-size:20px}
@@ -178,7 +198,8 @@
     <div class="esp"></div>
     <span class="atual" id="atualizado"></span>
     <button class="btn" data-acao="recarregar">↻ Atualizar</button>
-    <button class="btn pri" data-acao="excel">⬇ Exportar Excel</button>
+    <button class="btn pri" data-acao="nova-venda">+ Nova venda</button>
+    <button class="btn" data-acao="excel">⬇ Exportar Excel</button>
     <button class="btn" data-acao="sair">Sair</button>
   </header>
 
@@ -192,13 +213,17 @@
         <button class="chip" data-periodo="tudo">Tudo</button>
       </div>
       <input type="date" id="de" title="De"> <span class="muted">até</span> <input type="date" id="ate" title="Até">
-      <input type="search" id="busca" placeholder="Buscar comprador, telefone ou carrinho…">
+      <select id="f-origem" title="Classificação">
+        <option value="todas">Todas as classificações</option><option value="album">Álbum</option><option value="rifa">Rifa</option><option value="leilao">Leilão</option><option value="venda">Venda direta</option>
+      </select>
+      <input type="search" id="busca" placeholder="Buscar garagem, telefone ou carrinho…">
     </div>
 
     <div class="kpis" id="kpis"></div>
 
     <nav class="abas" id="abas">
-      <button class="aba on" data-aba="compradores">Compradores</button>
+      <button class="aba on" data-aba="compradores">Garagem</button>
+      <button class="aba" data-aba="pagos">Pagos <span class="badge-ok hide" id="badge-pagos"></span></button>
       <button class="aba" data-aba="reservas">Todas as reservas</button>
       <button class="aba" data-aba="dias">Por dia</button>
       <button class="aba" data-aba="conferir">Conferir <span class="badge hide" id="badge-conf"></span></button>
@@ -246,6 +271,10 @@
     const cls = status === 'Reservado' ? 'res' : status.startsWith('Fila') ? 'fila' : status === 'Cancelada' ? 'canc' : 'conf';
     return `<span class="st ${cls}">${esc(status === 'Cancelada' ? 'Cancelado (desistiu)' : status)}</span>`;
   }
+  const ORIGENS = { album: 'Álbum', rifa: 'Rifa', leilao: 'Leilão', venda: 'Venda direta' };
+  const origChip = r => `<span class="st orig">${esc(ORIGENS[r.origem] || 'Álbum')}</span>`;
+  const envioDe = r => (r.pagamento === 'pago' ? (r.envio || 'garagem') : null);
+  const envioTexto = r => { const e = envioDe(r); return e === 'enviado' ? 'Enviado' : e === 'garagem' ? 'Na garagem (aguardando envio)' : ''; };
   const pgChip = r => `<button class="pg ${r.pagamento}" data-acao="pagar" data-id="${r.id}" title="Clique para alternar">${r.pagamento === 'pago' ? '✓ Pago' : 'Pendente'}</button>`;
 
   // ---------------- estado ----------------
@@ -259,6 +288,9 @@
     filtroStatus: 'todos',
     filtroPg: 'todos',
     registro: [],
+    filtroOrigem: 'todas',
+    filtroEnvio: 'garagem',
+    modal: false,
   };
 
   // ---------------- período ----------------
@@ -284,7 +316,7 @@
     const alvo = `${r.comprador} ${r.telefone} ${r.carrinho} ${r.texto}`.toLowerCase();
     return S.busca.toLowerCase().split(/\s+/).every(t => alvo.includes(t));
   }
-  const filtradas = () => S.todas.filter(r => noPeriodo(r) && casaBusca(r));
+  const filtradas = () => S.todas.filter(r => noPeriodo(r) && casaBusca(r) && (S.filtroOrigem === 'todas' || (r.origem || 'album') === S.filtroOrigem));
   const ehConferir = r => r.situacao === 'ativa' && r.status.startsWith('Conferir');
 
   // ---------------- dados ----------------
@@ -344,7 +376,7 @@
 
     $('#kpis').innerHTML = `
       <div class="kpi"><small>Carrinhos reservados</small><b>${venc.length}</b></div>
-      <div class="kpi"><small>Compradores</small><b>${comps.size}</b></div>
+      <div class="kpi"><small>Garagens</small><b>${comps.size}</b></div>
       <div class="kpi destaque"><small>Valor reservado</small><b>${brl(total)}</b></div>
       <div class="kpi"><small>Recebido</small><b style="color:var(--ok)">${brl(pago)}</b></div>
       <div class="kpi"><small>A receber</small><b style="color:var(--warn)">${brl(total - pago)}</b></div>
@@ -353,7 +385,9 @@
     const b = $('#badge-conf'); b.textContent = nConf; b.classList.toggle('hide', !nConf);
     document.querySelectorAll('.aba').forEach(a => a.classList.toggle('on', a.dataset.aba === S.aba));
 
-    const tela = { compradores: telaCompradores, reservas: telaReservas, dias: telaDias, conferir: telaConferir, registro: telaRegistro }[S.aba];
+    const tela = { compradores: telaCompradores, reservas: telaReservas, dias: telaDias, conferir: telaConferir, registro: telaRegistro, pagos: telaPagos }[S.aba];
+    const nGaragem = S.todas.filter(r => r.vencedora && envioDe(r) === 'garagem').length;
+    const bp = $('#badge-pagos'); bp.textContent = nGaragem; bp.classList.toggle('hide', !nGaragem);
     $('#conteudo').innerHTML = tela(lista);
   }
 
@@ -376,7 +410,8 @@
             ${nota ? `<div class="nota">${nota}</div>` : ''}
           </div>
           <div class="num"><b>${r.valor == null ? '—' : brl(r.valor)}</b></div>
-          <div class="acoes">${stChip(r.status)} ${r.vencedora ? pgChip(r) : ''}
+          <div class="acoes">${origChip(r)} ${stChip(r.status)} ${r.vencedora ? pgChip(r) : ''}
+            ${envioDe(r) === 'enviado' ? '<span class="st enviado">Enviado</span>' : ''}
             ${canc ? `<button class="btn link peq" data-acao="reativar" data-id="${r.id}">Reativar</button>`
                    : `<button class="btn link peq" data-acao="cancelar" data-id="${r.id}" title="O cliente desistiu da compra">✕ Cancelar</button>`}
           </div>
@@ -405,7 +440,7 @@
           </div></div></td></tr>` : ''}`;
     }).join('');
     return `<div class="card tabela"><table>
-      <thead><tr><th>Comprador</th><th class="num">Itens</th><th class="num">Total</th><th class="num esconde-cel">Pago</th><th class="num">A receber</th><th class="esconde-cel">Última reserva</th></tr></thead>
+      <thead><tr><th>Garagem</th><th class="num">Itens</th><th class="num">Total</th><th class="num esconde-cel">Pago</th><th class="num">A receber</th><th class="esconde-cel">Última reserva</th></tr></thead>
       <tbody>${linhas}</tbody></table></div>`;
   }
 
@@ -434,7 +469,7 @@
         <td>${foto(r.foto_url)}</td>
         <td class="tel">${dataHora(r.reservado_em)}</td>
         <td><span class="nome">${esc(r.comprador)}</span><div class="tel">${esc(r.telefone || '')}</div></td>
-        <td>${esc(r.carrinho || '—')}<div class="tel">“${esc(r.texto)}”</div></td>
+        <td>${esc(r.carrinho || '—')} ${origChip(r)}<div class="tel">“${esc(r.texto)}”</div></td>
         <td class="num">${r.valor == null ? '—' : brl(r.valor)}</td>
         <td>${stChip(r.status)}</td>
         <td>${r.vencedora ? pgChip(r) : ''}</td>
@@ -443,7 +478,7 @@
           : `<button class="btn link peq" data-acao="reativar" data-id="${r.id}">Reativar</button>`}</td>
       </tr>`).join('');
     return filtros + `<div class="card tabela"><table>
-      <thead><tr><th></th><th>Data/hora</th><th>Comprador</th><th>Carrinho</th><th class="num">Valor</th><th>Status</th><th>Pagamento</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Data/hora</th><th>Garagem</th><th>Carrinho</th><th class="num">Valor</th><th>Status</th><th>Pagamento</th><th></th></tr></thead>
       <tbody>${linhas}</tbody></table></div>`;
   }
 
@@ -451,7 +486,7 @@
     const dias = agruparDias(lista);
     if (!dias.length) return `<div class="card vazio">Nenhuma reserva neste período.</div>`;
     return `<div class="card tabela"><table>
-      <thead><tr><th>Dia</th><th class="num">Carrinhos</th><th class="num">Compradores</th><th class="num">Valor reservado</th><th class="num">Recebido</th><th class="num">A receber</th></tr></thead>
+      <thead><tr><th>Dia</th><th class="num">Carrinhos</th><th class="num">Garagens</th><th class="num">Valor reservado</th><th class="num">Recebido</th><th class="num">A receber</th></tr></thead>
       <tbody>${dias.map(d => `<tr>
         <td><b>${diaBR(d.dia)}</b></td><td class="num">${d.reservas}</td><td class="num">${d.compradores.size}</td>
         <td class="num"><b>${brl(d.valor)}</b></td><td class="num" style="color:var(--ok)">${brl(d.pago)}</td>
@@ -499,12 +534,206 @@
         return `<tr><td class="reg-tipo"><span class="st ${c}">${esc(t)}</span></td><td>${esc(r.detalhe)}</td></tr>`; }).join('')}</tbody></table></div>`;
   }
 
+  function telaPagos(lista) {
+    const pagos = lista.filter(r => r.vencedora && r.pagamento === 'pago');
+    const naGaragem = pagos.filter(r => envioDe(r) === 'garagem');
+    const enviados = pagos.filter(r => envioDe(r) === 'enviado');
+    const soma = l => l.reduce((t, r) => t + (r.valor || 0), 0);
+    const resumo = `
+      <div class="resumo-pagos">
+        <div class="kpi"><small>🏠 Na garagem · aguardando envio</small><b style="color:var(--warn)">${naGaragem.length} carrinho(s)</b><span class="tel">${brl(soma(naGaragem))} · ${new Set(naGaragem.map(r => r.comprador_id)).size} garagem(ns)</span></div>
+        <div class="kpi"><small>📦 Concluído / enviado</small><b style="color:var(--ok)">${enviados.length} carrinho(s)</b><span class="tel">${brl(soma(enviados))}</span></div>
+      </div>
+      <div class="barra">
+        <div class="chips">
+          ${[['garagem', 'Na garagem'], ['enviado', 'Enviados'], ['todos', 'Todos os pagos']].map(([v, t]) =>
+            `<button class="chip ${S.filtroEnvio === v ? 'on' : ''}" data-acao="filtro-envio" data-id="${v}">${t}</button>`).join('')}
+        </div>
+      </div>`;
+    const l = S.filtroEnvio === 'todos' ? pagos : pagos.filter(r => envioDe(r) === S.filtroEnvio);
+    if (!l.length) return resumo + `<div class="card vazio">${S.filtroEnvio === 'garagem' ? 'Nenhum carrinho pago aguardando envio.' : 'Nada por aqui neste período.'}</div>`;
+    const grupos = new Map();
+    l.forEach(r => { const g = grupos.get(r.comprador_id) || { id: r.comprador_id, nome: r.comprador, telefone: r.telefone, itens: [] }; g.itens.push(r); grupos.set(r.comprador_id, g); });
+    const html = [...grupos.values()].sort((a, b) => a.nome.localeCompare(b.nome)).map(g => {
+      const aguardando = g.itens.filter(r => envioDe(r) === 'garagem');
+      return `
+      <div class="grupo-pago">
+        <div class="grupo-topo">
+          <span class="nome">${esc(g.nome)}</span><span class="tel">${esc(g.telefone || 'telefone oculto')}</span>
+          ${aguardando.length ? `<button class="btn ok peq" data-acao="enviar-tudo" data-id="${g.id}">📦 Marcar tudo como enviado (${aguardando.length})</button>` : ''}
+          <span class="total-linha">${g.itens.length} carrinho(s) · ${brl(soma(g.itens))}</span>
+        </div>
+        <div class="itens" style="padding:0">
+          ${g.itens.sort((a, b) => a.reservado_em.localeCompare(b.reservado_em)).map(r => { const e = envioDe(r); return `
+          <div class="item">
+            ${foto(r.foto_url)}
+            <div>
+              <div class="nome">${esc(r.carrinho || '(sem nome)')}</div>
+              <div class="quando">Pago em ${r.pago_em ? dataHora(r.pago_em) : '—'}${e === 'enviado' && r.enviado_em ? ` · enviado em ${dataHora(r.enviado_em)}` : ''}</div>
+            </div>
+            <div class="num"><b>${brl(r.valor)}</b></div>
+            <div class="acoes">${origChip(r)}
+              ${e === 'enviado' ? `<span class="st enviado">✓ Concluído / enviado</span>` : `<span class="st garagem">🏠 Na garagem · aguardando envio</span>`}
+              ${e === 'enviado'
+                ? `<button class="btn link peq" data-acao="voltar-garagem" data-id="${r.id}">Voltar p/ garagem</button>`
+                : `<button class="btn peq" data-acao="enviar" data-id="${r.id}">📦 Enviado</button>`}
+            </div>
+          </div>`; }).join('')}
+        </div>
+      </div>`;
+    }).join('');
+    return resumo + `<div class="card">${html}</div>`;
+  }
+
+  async function definirEnvio(ids, enviado) {
+    if (!ids.length) return;
+    const { error } = await sb.from('reservas')
+      .update({ envio: enviado ? 'enviado' : 'garagem', enviado_em: enviado ? new Date().toISOString() : null })
+      .in('id', ids);
+    if (error) return toast('Erro: ' + error.message);
+    toast(enviado ? 'Marcado como enviado' : 'Voltou para a garagem');
+    carregar();
+  }
+
+  // ---------------- nova venda (manual) ----------------
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  function garagensExistentes() {
+    const m = new Map();
+    S.todas.forEach(r => { if (!m.has(r.comprador_id)) m.set(r.comprador_id, { id: r.comprador_id, nome: r.comprador, telefone: r.telefone }); });
+    return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome));
+  }
+  function abrirNovaVenda() {
+    S.modal = true;
+    const agora = new Date(); agora.setMinutes(agora.getMinutes() - agora.getTimezoneOffset());
+    const div = document.createElement('div');
+    div.className = 'modal-fundo'; div.id = 'modal-venda';
+    div.innerHTML = `
+      <form class="modal" id="form-venda" autocomplete="off">
+        <h2>Nova venda</h2>
+        <label>Garagem (comprador)
+          <select id="v-garagem" required>
+            <option value="">Escolha…</option>
+            <option value="nova">+ Nova garagem</option>
+            ${garagensExistentes().map(g => `<option value="${g.id}">${esc(g.nome)}${g.telefone ? ' · ' + esc(g.telefone) : ''}</option>`).join('')}
+          </select>
+        </label>
+        <div class="linha2 hide" id="v-nova">
+          <label>Nome<input type="text" id="v-nome" maxlength="80" placeholder="Nome do cliente"></label>
+          <label>Telefone<input type="text" id="v-tel" inputmode="tel" placeholder="11 99999-9999"></label>
+        </div>
+        <label>Carrinho<input type="text" id="v-carrinho" required maxlength="120" placeholder="Ex.: '85 Honda City Turbo II"></label>
+        <div class="linha2">
+          <label>Valor (R$)<input type="number" id="v-valor" required min="0" step="0.01" placeholder="25,00"></label>
+          <label>Classificação
+            <select id="v-origem">
+              <option value="venda">Venda direta</option><option value="album">Álbum</option><option value="rifa">Rifa</option><option value="leilao">Leilão</option>
+            </select>
+          </label>
+        </div>
+        <label>Data da venda<input type="datetime-local" id="v-data" value="${agora.toISOString().slice(0, 16)}"></label>
+        <label>Foto do carrinho (opcional)<input type="file" id="v-foto" accept="image/*"></label>
+        <img class="previa-foto hide" id="v-previa" alt="">
+        <label class="check"><input type="checkbox" id="v-pago"> Já está pago (vai direto para a garagem, aguardando envio)</label>
+        <div class="erro" id="v-erro"></div>
+        <div class="rodape">
+          <button type="button" class="btn link" data-acao="fechar-venda">Cancelar</button>
+          <button type="submit" class="btn pri" id="v-salvar">Salvar venda</button>
+        </div>
+      </form>`;
+    document.body.appendChild(div);
+    $('#v-garagem').addEventListener('change', e => $('#v-nova').classList.toggle('hide', e.target.value !== 'nova'));
+    $('#v-foto').addEventListener('change', e => {
+      const f = e.target.files[0]; const img = $('#v-previa');
+      if (f) { img.src = URL.createObjectURL(f); img.classList.remove('hide'); } else img.classList.add('hide');
+    });
+    $('#form-venda').addEventListener('submit', e => { e.preventDefault(); salvarVenda(); });
+    div.addEventListener('click', e => { if (e.target === div) fecharNovaVenda(); });
+    setTimeout(() => $('#v-garagem').focus(), 30);
+  }
+  function fecharNovaVenda() { const m = $('#modal-venda'); if (m) m.remove(); S.modal = false; }
+
+  function reduzirFoto(arquivo, max = 900) {
+    return new Promise((ok, falha) => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(b => b ? ok(b) : falha(new Error('não consegui ler a foto')), 'image/jpeg', 0.85);
+      };
+      img.onerror = () => falha(new Error('arquivo de imagem inválido'));
+      img.src = URL.createObjectURL(arquivo);
+    });
+  }
+
+  async function salvarVenda() {
+    const erro = m => { $('#v-erro').textContent = m; $('#v-salvar').disabled = false; $('#v-salvar').textContent = 'Salvar venda'; };
+    const gSel = $('#v-garagem').value;
+    const carrinho = $('#v-carrinho').value.trim();
+    const valor = Number($('#v-valor').value);
+    const origem = $('#v-origem').value;
+    const pago = $('#v-pago').checked;
+    const dataTxt = $('#v-data').value;
+    const quando = dataTxt ? new Date(dataTxt) : new Date();
+    if (!gSel) return erro('Escolha a garagem ou crie uma nova.');
+    if (!carrinho) return erro('Informe o nome do carrinho.');
+    if (!($('#v-valor').value !== '' && valor >= 0)) return erro('Informe o valor.');
+    $('#v-salvar').disabled = true; $('#v-salvar').textContent = 'Salvando…';
+    try {
+      // 1) garagem
+      let compradorId = Number(gSel);
+      if (gSel === 'nova') {
+        const nome = $('#v-nome').value.trim();
+        const telTxt = $('#v-tel').value.trim();
+        const dig = telTxt.replace(/\D/g, '');
+        if (!nome) return erro('Informe o nome da nova garagem.');
+        if (telTxt && (dig.length < 10 || dig.length > 13)) return erro('Telefone inválido. Use DDD + número.');
+        const tel = formatarTel(telTxt);
+        const mesma = tel && garagensExistentes().find(g => g.telefone === tel);
+        if (mesma) compradorId = mesma.id;
+        else {
+          const { data, error } = await sb.from('compradores')
+            .insert({ wa_id: 'manual-' + (dig || uid()), nome, apelido: nome, telefone: tel }).select('id').single();
+          if (error) throw error;
+          compradorId = data.id;
+        }
+      }
+      // 2) foto
+      let foto_url = null;
+      const arq = $('#v-foto').files[0];
+      if (arq) {
+        const blob = await reduzirFoto(arq);
+        const caminho = `manual/${uid()}.jpg`;
+        const up = await sb.storage.from('fotos').upload(caminho, blob, { contentType: 'image/jpeg' });
+        if (up.error) throw new Error('foto: ' + up.error.message);
+        foto_url = sb.storage.from('fotos').getPublicUrl(caminho).data.publicUrl;
+      }
+      // 3) publicação + venda
+      const id = 'manual-' + uid();
+      const { data: pub, error: e1 } = await sb.from('publicacoes')
+        .insert({ msg_id: id, legenda: 'Venda manual (' + (ORIGENS[origem] || origem) + ')', carrinho, valor, foto_url, postado_em: quando.toISOString() })
+        .select('id').single();
+      if (e1) throw e1;
+      const { error: e2 } = await sb.from('reservas').insert({
+        msg_id: id, publicacao_id: pub.id, comprador_id: compradorId, texto: 'Venda manual', carrinho, valor,
+        reservado_em: quando.toISOString(), origem,
+        pagamento: pago ? 'pago' : 'pendente', pago_em: pago ? new Date().toISOString() : null, envio: pago ? 'garagem' : null,
+      });
+      if (e2) throw e2;
+      fecharNovaVenda();
+      toast('Venda incluída');
+      carregar();
+    } catch (e) {
+      erro('Erro ao salvar: ' + (e.message || e));
+    }
+  }
+
   // ---------------- ações ----------------
   const porId = id => S.todas.find(r => r.id === Number(id));
 
   async function definirPagamento(ids, pago) {
     const { error } = await sb.from('reservas')
-      .update({ pagamento: pago ? 'pago' : 'pendente', pago_em: pago ? new Date().toISOString() : null })
+      .update({ pagamento: pago ? 'pago' : 'pendente', pago_em: pago ? new Date().toISOString() : null, envio: pago ? 'garagem' : null, enviado_em: null })
       .in('id', ids);
     if (error) return toast('Erro: ' + error.message);
     toast(pago ? 'Pagamento confirmado' : 'Voltou para pendente');
@@ -555,7 +784,7 @@
     const nomeAtual = c.apelido || (c.nome !== 'Sem nome' ? c.nome : '');
     return `
       <div class="edicao">
-        <div class="nome">Editar comprador</div>
+        <div class="nome">Editar garagem</div>
         <div class="tel">Nome no WhatsApp: ${esc(c.nomeWhats && c.nomeWhats !== 'Sem nome' ? c.nomeWhats : 'não informado pelo WhatsApp')}.
           O nome e o telefone salvos aqui ficam fixos para as próximas reservas dessa pessoa.</div>
         <div class="conf-campos">
@@ -586,7 +815,7 @@
       .eq('id', id);
     if (error) return toast('Erro: ' + error.message);
     S.editando = null;
-    toast('Comprador salvo');
+    toast('Garagem salva');
     carregar();
   }
 
@@ -613,18 +842,18 @@
     const lista = filtradas();
     const comps = agruparCompradores(lista).filter(c => c.qtd);
     const abaComp = comps.map(c => ({
-      'Comprador': c.nome, 'Telefone': c.telefone || '', 'Itens': c.qtd,
+      'Garagem': c.nome, 'Telefone': c.telefone || '', 'Itens': c.qtd,
       'Total (R$)': c.total, 'Pago (R$)': c.pago, 'A receber (R$)': c.pendente,
       'Carrinhos': c.itens.filter(r => r.vencedora).map(r => r.carrinho).join('; '),
     }));
     const abaRes = [...lista].sort((a, b) => a.reservado_em.localeCompare(b.reservado_em)).map(r => ({
-      'Data/hora da reserva': new Date(r.reservado_em), 'Comprador': r.comprador, 'Telefone': r.telefone || '',
-      'Carrinho': r.carrinho || '', 'Valor (R$)': r.valor, 'Status': r.status,
+      'Data/hora da reserva': new Date(r.reservado_em), 'Garagem': r.comprador, 'Telefone': r.telefone || '', 'Classificação': ORIGENS[r.origem] || 'Álbum',
+      'Carrinho': r.carrinho || '', 'Valor (R$)': r.valor, 'Status': r.status, 'Envio': envioTexto(r),
       'Pagamento': r.vencedora ? r.pagamento : '', 'Pago em': r.pago_em ? new Date(r.pago_em) : '',
       'Mensagem': r.texto, 'Legenda da foto': r.legenda || '',
     }));
     const abaDia = agruparDias(lista).reverse().map(d => ({
-      'Dia': diaBR(d.dia), 'Carrinhos': d.reservas, 'Compradores': d.compradores.size,
+      'Dia': diaBR(d.dia), 'Carrinhos': d.reservas, 'Garagens': d.compradores.size,
       'Valor reservado (R$)': d.valor, 'Recebido (R$)': d.pago, 'A receber (R$)': d.valor - d.pago,
     }));
     const wb = XLSX.utils.book_new();
@@ -633,8 +862,8 @@
       ws['!cols'] = larguras.map(w => ({ wch: w }));
       XLSX.utils.book_append_sheet(wb, ws, nome);
     };
-    add(abaComp, 'Compradores', [24, 17, 7, 12, 12, 14, 60]);
-    add(abaRes, 'Reservas', [18, 22, 17, 34, 11, 14, 11, 18, 20, 40]);
+    add(abaComp, 'Garagem', [24, 17, 7, 12, 12, 14, 60]);
+    add(abaRes, 'Reservas', [18, 22, 17, 14, 34, 11, 14, 22, 11, 18, 20, 40]);
     add(abaDia, 'Resumo diário', [12, 10, 13, 20, 14, 15]);
     const sufixo = $('#de').value || $('#ate').value ? `${$('#de').value || 'inicio'}_a_${$('#ate').value || 'hoje'}` : diaChave(new Date());
     XLSX.writeFile(wb, `reservas-saldao-minis-${sufixo}.xlsx`);
@@ -661,6 +890,12 @@
         window.open(`https://wa.me/${tel}?text=${encodeURIComponent(textoCobranca(c))}`, '_blank'); break;
       }
       case 'cancelar': definirSituacao(Number(id), 'cancelada'); break;
+      case 'nova-venda': abrirNovaVenda(); break;
+      case 'fechar-venda': fecharNovaVenda(); break;
+      case 'filtro-envio': S.filtroEnvio = id; render(); break;
+      case 'enviar': definirEnvio([Number(id)], true); break;
+      case 'voltar-garagem': definirEnvio([Number(id)], false); break;
+      case 'enviar-tudo': definirEnvio(filtradas().filter(r => r.comprador_id === Number(id) && r.vencedora && envioDe(r) === 'garagem').map(r => r.id), true); break;
       case 'reativar': definirSituacao(Number(id), 'ativa'); break;
       case 'salvar-conf': salvarConferencia(Number(id)); break;
       case 'recarregar': carregar(); break;
@@ -672,9 +907,11 @@
     if (e.target.id === 'de' || e.target.id === 'ate') { S.periodo = 'personalizado'; document.querySelectorAll('[data-periodo]').forEach(b => b.classList.remove('on')); render(); }
     if (e.target.id === 'f-status') { S.filtroStatus = e.target.value; render(); }
     if (e.target.id === 'f-pg') { S.filtroPg = e.target.value; render(); }
+    if (e.target.id === 'f-origem') { S.filtroOrigem = e.target.value; render(); }
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.id && /^e-(nome|tel)-/.test(e.target.id)) salvarComprador(Number(e.target.id.split('-').pop()));
+    if (e.key === 'Escape' && S.modal) { fecharNovaVenda(); return; }
     if (e.key === 'Escape' && S.editando) { S.editando = null; render(); }
   });
   let tBusca; $('#busca').addEventListener('input', e => { clearTimeout(tBusca); tBusca = setTimeout(() => { S.busca = e.target.value.trim(); render(); }, 200); });
@@ -683,7 +920,7 @@
   setInterval(() => {
     if ($('#app').classList.contains('hide')) return;
     const ativo = document.activeElement;
-    if (S.editando) return;
+    if (S.editando || S.modal) return;
     if (ativo && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ativo.tagName) && ativo.id !== 'busca') return;
     if (S.aba === 'conferir' && [...document.querySelectorAll('.conf-campos input')].some(i => i.value !== i.defaultValue)) return;
     carregar();
