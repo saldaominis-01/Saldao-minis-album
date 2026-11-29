@@ -4,16 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Saldão Minis · Painel de Reservas</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<meta name="theme-color" content="#173a26">
+<link rel="apple-touch-icon" href="logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@500;700&display=swap" rel="stylesheet">
 <!-- As chaves ficam no arquivo config.js (assim, ao atualizar o painel, você não precisa preencher de novo) -->
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <style>
   :root{
-    --bg:#f4f5f8; --card:#fff; --ink:#151a2d; --muted:#6b7285; --line:#e5e7ee;
-    --brand:#ff5a1f; --brand-ink:#fff; --navy:#101935;
-    --ok:#12805c; --ok-bg:#e3f6ee; --warn:#a15c00; --warn-bg:#fff2dc;
-    --bad:#b42318; --bad-bg:#fde8e7; --info:#2048c7; --info-bg:#e6edff; --gray-bg:#eef0f4;
+    /* Identidade Saldão Minis (design system "Saldão Minis") */
+    --verde-saldao:#1e5535; --verde-noite:#173a26; --verde-folha:#2f6f4a; --verde-brilho:#438e65;
+    --verde-nevoa:#e6f0ea; --prata:#c0c0c0; --branco-logo:#f8f8f8;
+    --bg:#f3f6f4; --card:#fff; --ink:#14231a; --muted:#5b6b61; --line:#dfe6e1;
+    --brand:var(--verde-saldao); --brand-ink:#fff; --navy:var(--verde-noite);
+    --display:"Ubuntu",system-ui,sans-serif;
+    --ok:#0e6b4a; --ok-bg:#e3f6ee; --warn:#a15c00; --warn-bg:#fff2dc;
+    --bad:#b42318; --bad-bg:#fde8e7; --info:#2048c7; --info-bg:#e6edff; --gray-bg:#edf2ee;
     --r:12px;
   }
   *{box-sizing:border-box}
@@ -23,34 +32,41 @@
 
   /* login */
   #login{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--navy)}
-  #login form{background:var(--card);padding:28px;border-radius:16px;width:100%;max-width:360px;display:grid;gap:12px}
-  #login h1{margin:0;font-size:22px} #login p{margin:0;color:var(--muted)}
+  #login{background:radial-gradient(circle at 50% 0%, var(--verde-saldao) 0, var(--verde-noite) 60%)}
+  #login .caixa{width:100%;max-width:360px;display:grid;gap:18px;justify-items:center}
+  #login .selo{width:132px;height:132px;border-radius:50%;box-shadow:0 0 0 4px rgba(248,248,248,.15)}
+  #login form{background:var(--card);padding:28px;border-radius:16px;width:100%;display:grid;gap:12px}
+  #login h1{margin:0;font:700 22px/1.2 var(--display);color:var(--verde-saldao)} #login p{margin:0;color:var(--muted)}
   .erro{color:var(--bad);font-size:13px;min-height:18px}
 
   /* topo */
   header{background:var(--navy);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
-  .logo{font-weight:800;font-size:18px;letter-spacing:.3px}
-  .logo span{color:var(--brand)}
-  .sub{color:#aab3d1;font-size:12px}
+  .marca{display:flex;align-items:center;gap:12px}
+  .marca img{width:48px;height:48px;border-radius:50%;flex:none}
+  .logo{font:700 20px/1.1 var(--display);letter-spacing:.2px;color:var(--branco-logo)}
+  .sub{color:var(--prata);font-size:12px}
   header .esp{flex:1}
-  .atual{font-size:12px;color:#aab3d1}
+  .atual{font-size:12px;color:var(--prata)}
+  h1,h2,.kpi b,.total-linha{font-family:var(--display)}
 
   main{max-width:1200px;margin:0 auto;padding:18px 16px 60px}
   .barra{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
   .chips{display:flex;gap:6px;flex-wrap:wrap}
   .chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;cursor:pointer}
-  .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .chip.on{background:var(--verde-saldao);color:#fff;border-color:var(--verde-saldao)}
   input[type=date],input[type=search],input[type=text],input[type=number],input[type=email],input[type=password],select{
-    border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:#fff;min-width:0}
+    border:1px solid #cfd9d2;border-radius:8px;padding:7px 10px;background:#fff;min-width:0}
   input[type=search]{flex:1;min-width:180px}
   .btn{border:0;border-radius:8px;padding:8px 14px;cursor:pointer;background:var(--gray-bg);color:var(--ink);font-weight:600;white-space:nowrap}
   .btn:hover{filter:brightness(.96)}
   .btn.pri{background:var(--brand);color:var(--brand-ink)}
-  .btn.ok{background:var(--ok);color:#fff}
+  .btn.ok{background:var(--verde-saldao);color:#fff}
   .btn.peq{padding:5px 10px;font-size:12.5px}
   .btn.link{background:none;color:var(--muted);padding:5px 6px}
-  header .btn{background:rgba(255,255,255,.1);color:#fff}
-  header .btn.pri{background:var(--brand)}
+  header .btn{background:rgba(248,248,248,.12);color:var(--branco-logo)}
+  header .btn.pri{background:var(--branco-logo);color:var(--verde-saldao)}
+  .btn.pri:hover,.btn.ok:hover{filter:none;background:var(--verde-folha);color:#fff}
+  header .btn.pri:hover{background:#fff;color:var(--verde-noite)}
 
   /* indicadores */
   .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
@@ -62,24 +78,25 @@
   /* abas */
   .abas{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}
   .aba{border:0;background:none;padding:10px 14px;cursor:pointer;color:var(--muted);font-weight:600;border-bottom:3px solid transparent;white-space:nowrap}
-  .aba.on{color:var(--ink);border-color:var(--brand)}
+  .aba.on{color:var(--verde-saldao);border-color:var(--verde-saldao)}
   .badge{background:var(--bad);color:#fff;border-radius:999px;padding:0 7px;font-size:11px;margin-left:4px}
 
   .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
   .tabela{overflow-x:auto}
   table{width:100%;border-collapse:collapse}
-  th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);text-align:left;padding:10px 12px;background:#fafbfc;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);text-align:left;padding:10px 12px;background:#f7faf8;border-bottom:1px solid var(--line);white-space:nowrap}
   td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
   tr:last-child td{border-bottom:0}
   .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-  .linha-comp{cursor:pointer} .linha-comp:hover{background:#fafbff}
+  .linha-comp{cursor:pointer} .linha-comp:hover{background:var(--verde-nevoa)}
   .seta{display:inline-block;transition:transform .15s;color:var(--muted);margin-right:6px}
   .aberto .seta{transform:rotate(90deg)}
   .nome{font-weight:600}
   .tel{color:var(--muted);font-size:12.5px;white-space:nowrap}
   .vazio{padding:40px;text-align:center;color:var(--muted)}
 
-  .detalhe td{background:#fbfbfd;padding:0}
+  .detalhe td{background:#f7faf8;padding:0}
+  input:focus,select:focus{outline:2px solid var(--verde-folha);outline-offset:1px}
   .itens{padding:12px 14px 14px 34px;display:grid;gap:8px}
   .item{display:grid;grid-template-columns:52px 1fr auto auto;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
   .thumb{width:52px;height:52px;border-radius:8px;object-fit:cover;background:var(--gray-bg);display:grid;place-items:center;color:var(--muted);font-size:20px}
@@ -96,7 +113,7 @@
   .pg.pago{background:var(--ok-bg);color:var(--ok)}
   .pg.pendente{background:var(--warn-bg);color:var(--warn)}
 
-  .edicao{background:#fff8ef;border:1px solid #ffd7b0;border-radius:10px;padding:12px}
+  .edicao{background:var(--verde-nevoa);border:1px solid #c5dccd;border-radius:10px;padding:12px}
   .conf-item{display:grid;grid-template-columns:64px 1fr;gap:14px;padding:14px;border-bottom:1px solid var(--line)}
   .conf-item:last-child{border-bottom:0}
   .conf-item .thumb{width:64px;height:64px}
@@ -108,6 +125,7 @@
 
   @media (max-width:640px){
     header{padding:12px;position:static}
+    .marca img{width:40px;height:40px}
     .item{grid-template-columns:44px 1fr;}
     .item .thumb{width:44px;height:44px}
     .item > :nth-child(3), .item > :nth-child(4){grid-column:2}
@@ -120,8 +138,9 @@
 
 <!-- LOGIN -->
 <section id="login" class="hide">
+  <div class="caixa">
+  <img class="selo" src="logo.png" alt="Saldão Minis">
   <form id="form-login">
-    <div class="logo" style="color:var(--ink)">Saldão <span>Minis</span></div>
     <h1>Painel de reservas</h1>
     <p>Entre com o usuário criado no Supabase.</p>
     <input type="email" id="email" placeholder="E-mail" required autocomplete="username">
@@ -129,14 +148,18 @@
     <button class="btn pri" type="submit">Entrar</button>
     <div class="erro" id="erro-login"></div>
   </form>
+  </div>
 </section>
 
 <!-- APP -->
 <div id="app" class="hide">
   <header>
-    <div>
-      <div class="logo">Saldão <span>Minis</span></div>
-      <div class="sub">Painel de reservas</div>
+    <div class="marca">
+      <img src="logo.png" alt="">
+      <div>
+        <div class="logo">Saldão Minis</div>
+        <div class="sub">Painel de reservas</div>
+      </div>
     </div>
     <div class="esp"></div>
     <span class="atual" id="atualizado"></span>
