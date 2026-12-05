@@ -1,0 +1,1208 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saldão Minis · Painel de Reservas</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<meta name="theme-color" content="#173a26">
+<link rel="apple-touch-icon" href="logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@500;700&display=swap" rel="stylesheet">
+<!-- As chaves ficam no arquivo config.js (assim, ao atualizar o painel, você não precisa preencher de novo) -->
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+  :root{
+    /* Identidade Saldão Minis (design system "Saldão Minis") */
+    --verde-saldao:#1e5535; --verde-noite:#173a26; --verde-folha:#2f6f4a; --verde-brilho:#438e65;
+    --verde-nevoa:#e6f0ea; --prata:#c0c0c0; --branco-logo:#f8f8f8;
+    --bg:#f3f6f4; --card:#fff; --ink:#14231a; --muted:#5b6b61; --line:#dfe6e1;
+    --brand:var(--verde-saldao); --brand-ink:#fff; --navy:var(--verde-noite);
+    --display:"Ubuntu",system-ui,sans-serif;
+    --ok:#0e6b4a; --ok-bg:#e3f6ee; --warn:#a15c00; --warn-bg:#fff2dc;
+    --bad:#b42318; --bad-bg:#fde8e7; --info:#2048c7; --info-bg:#e6edff; --gray-bg:#edf2ee;
+    --r:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  button,input,select{font:inherit}
+  .hide{display:none!important}
+
+  /* login */
+  #login{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--navy)}
+  #login{background:radial-gradient(circle at 50% 0%, var(--verde-saldao) 0, var(--verde-noite) 60%)}
+  #login .caixa{width:100%;max-width:360px;display:grid;gap:18px;justify-items:center}
+  #login .selo{width:132px;height:132px;border-radius:50%;box-shadow:0 0 0 4px rgba(248,248,248,.15)}
+  #login form{background:var(--card);padding:28px;border-radius:16px;width:100%;display:grid;gap:12px}
+  #login h1{margin:0;font:700 22px/1.2 var(--display);color:var(--verde-saldao)} #login p{margin:0;color:var(--muted)}
+  .erro{color:var(--bad);font-size:13px;min-height:18px}
+
+  /* topo */
+  header{background:var(--navy);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+  .marca{display:flex;align-items:center;gap:12px}
+  .marca img{width:48px;height:48px;border-radius:50%;flex:none}
+  .logo{font:700 20px/1.1 var(--display);letter-spacing:.2px;color:var(--branco-logo)}
+  .sub{color:var(--prata);font-size:12px}
+  header .esp{flex:1}
+  .atual{font-size:12px;color:var(--prata)}
+  h1,h2,.kpi b,.total-linha{font-family:var(--display)}
+
+  main{max-width:1200px;margin:0 auto;padding:18px 16px 60px}
+  .barra{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;cursor:pointer}
+  .chip.on{background:var(--verde-saldao);color:#fff;border-color:var(--verde-saldao)}
+  input[type=date],input[type=search],input[type=text],input[type=number],input[type=email],input[type=password],select{
+    border:1px solid #cfd9d2;border-radius:8px;padding:7px 10px;background:#fff;min-width:0}
+  input[type=search]{flex:1;min-width:180px}
+  .btn{border:0;border-radius:8px;padding:8px 14px;cursor:pointer;background:var(--gray-bg);color:var(--ink);font-weight:600;white-space:nowrap}
+  .btn:hover{filter:brightness(.96)}
+  .btn.pri{background:var(--brand);color:var(--brand-ink)}
+  .btn.ok{background:var(--verde-saldao);color:#fff}
+  .btn.peq{padding:5px 10px;font-size:12.5px}
+  .btn.link{background:none;color:var(--muted);padding:5px 6px}
+  header .btn{background:rgba(248,248,248,.12);color:var(--branco-logo)}
+  header .btn.pri{background:var(--branco-logo);color:var(--verde-saldao)}
+  .btn.pri:hover,.btn.ok:hover{filter:none;background:var(--verde-folha);color:#fff}
+  header .btn.pri:hover{background:#fff;color:var(--verde-noite)}
+
+  /* indicadores */
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+  .kpi{background:var(--card);border-radius:var(--r);padding:14px 16px;border:1px solid var(--line)}
+  .kpi b{display:block;font-size:22px;margin-top:2px}
+  .kpi small{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+  .kpi.destaque{border-color:var(--brand);box-shadow:inset 4px 0 0 var(--brand)}
+
+  /* abas */
+  .abas{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}
+  .aba{border:0;background:none;padding:10px 14px;cursor:pointer;color:var(--muted);font-weight:600;border-bottom:3px solid transparent;white-space:nowrap}
+  .aba.on{color:var(--verde-saldao);border-color:var(--verde-saldao)}
+  .badge{background:var(--bad);color:#fff;border-radius:999px;padding:0 7px;font-size:11px;margin-left:4px}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+  .tabela{overflow-x:auto}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);text-align:left;padding:10px 12px;background:#f7faf8;border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+  tr:last-child td{border-bottom:0}
+  .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .linha-comp{cursor:pointer} .linha-comp:hover{background:var(--verde-nevoa)}
+  .seta{display:inline-block;transition:transform .15s;color:var(--muted);margin-right:6px}
+  .aberto .seta{transform:rotate(90deg)}
+  .nome{font-weight:600}
+  .tel{color:var(--muted);font-size:12.5px;white-space:nowrap}
+  .vazio{padding:40px;text-align:center;color:var(--muted)}
+
+  .detalhe td{background:#f7faf8;padding:0}
+  input:focus,select:focus{outline:2px solid var(--verde-folha);outline-offset:1px}
+  /* fundo verde da marca */
+  body{background:var(--verde-saldao)}
+  main .barra > .muted, main > section > p.muted, .sobre-verde{color:#d7e6dc}
+  .abas{border-bottom-color:rgba(248,248,248,.2)}
+  .aba{color:#cfe0d5} .aba:hover{color:#fff}
+  .aba.on{color:#fff;border-color:var(--branco-logo)}
+  .chip{border-color:transparent}
+  .chip.on{background:var(--verde-noite);color:#fff;border-color:var(--branco-logo)}
+  .kpi{border-color:transparent}
+  .kpi.destaque{border-color:var(--verde-noite);box-shadow:inset 4px 0 0 var(--verde-noite)}
+  .item.apagado{opacity:.62}
+  .item.apagado .nome{text-decoration:line-through}
+  .item .nota{font-size:12px;color:var(--muted)}
+  .reg-tipo{white-space:nowrap}
+  .st.orig{background:var(--verde-nevoa);color:var(--verde-folha)}
+  .st.garagem{background:var(--warn-bg);color:var(--warn)}
+  .st.enviado{background:var(--ok-bg);color:var(--ok)}
+  .badge-ok{background:var(--branco-logo);color:var(--verde-saldao);border-radius:999px;padding:0 7px;font-size:11px;margin-left:4px;font-weight:700}
+  .resumo-pagos{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px}
+  .grupo-pago{border-bottom:1px solid var(--line);padding:12px 14px}
+  .grupo-pago:last-child{border-bottom:0}
+  .grupo-topo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+  .grupo-topo .total-linha{margin-left:auto}
+  .modal-fundo{position:fixed;inset:0;background:rgba(10,25,16,.6);z-index:30;display:grid;place-items:center;padding:16px;overflow:auto}
+  .modal{background:var(--card);border-radius:16px;width:100%;max-width:520px;padding:22px;display:grid;gap:12px;max-height:calc(100vh - 32px);overflow:auto}
+  .modal h2{margin:0;font-size:20px;color:var(--verde-saldao)}
+  .modal label{display:grid;gap:4px;font-weight:600;font-size:13px}
+  .modal label input,.modal label select{font-weight:400;width:100%}
+  .modal .linha2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .modal .rodape{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+  .modal .check{display:flex;gap:8px;align-items:center;font-weight:600}
+  .modal .check input{width:18px;height:18px;flex:none;accent-color:var(--verde-saldao)}
+  .previa-foto{width:96px;height:96px;border-radius:10px;object-fit:cover;background:var(--gray-bg)}
+  @media (max-width:640px){ .modal .linha2{grid-template-columns:1fr} }
+  .itens{padding:12px 14px 14px 34px;display:grid;gap:8px}
+  .item{display:grid;grid-template-columns:52px 1fr auto auto;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  .thumb{width:52px;height:52px;border-radius:8px;object-fit:cover;background:var(--gray-bg);display:grid;place-items:center;color:var(--muted);font-size:20px}
+  .item .quando{color:var(--muted);font-size:12px}
+  .acoes{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:4px}
+  .total-linha{margin-left:auto;font-weight:700}
+
+  .st{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+  .st.res{background:var(--info-bg);color:var(--info)}
+  .st.fila{background:var(--gray-bg);color:var(--muted)}
+  .st.conf{background:var(--bad-bg);color:var(--bad)}
+  .st.canc{background:var(--gray-bg);color:#9aa0ae;text-decoration:line-through}
+  .pg{border:0;cursor:pointer;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+  .pg.pago{background:var(--ok-bg);color:var(--ok)}
+  .pg.pendente{background:var(--warn-bg);color:var(--warn)}
+
+  .edicao{background:var(--verde-nevoa);border:1px solid #c5dccd;border-radius:10px;padding:12px}
+  .conf-item{display:grid;grid-template-columns:64px 1fr;gap:14px;padding:14px;border-bottom:1px solid var(--line)}
+  .conf-item:last-child{border-bottom:0}
+  .conf-item .thumb{width:64px;height:64px}
+  .conf-campos{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .conf-campos input[type=text]{flex:1;min-width:180px}
+  .conf-campos input[type=number]{width:110px}
+  .muted{color:var(--muted)}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;z-index:20;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+
+  /* garagem: itens em linha, com campos de classificação/vendedor */
+  .g-barra{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-bottom:4px}
+  .g-barra .sep{width:1px;align-self:stretch;background:var(--line);margin:0 4px}
+  .g-barra .g-resumo{margin-left:auto;font-size:13px;color:var(--muted)}
+  .g-barra .g-resumo b{color:var(--ink)}
+  .it{display:grid;grid-template-columns:22px 52px minmax(0,1fr) auto 92px 170px;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  .it.marcado{border-color:var(--verde-folha);box-shadow:0 0 0 2px var(--verde-nevoa)}
+  .it.apagado{opacity:.62} .it.apagado .nome{text-decoration:line-through}
+  .it input[type=checkbox]{width:18px;height:18px;accent-color:var(--verde-saldao);cursor:pointer;margin:0}
+  .it-campos{display:flex;gap:6px;flex-wrap:wrap}
+  .it-campos select{padding:4px 6px;font-size:12.5px;max-width:160px}
+  .it-campos select.vazio-sel{border-color:var(--warn);color:var(--warn)}
+  .it-fim{display:grid;justify-items:end;gap:2px;text-align:right}
+  .it .nota{font-size:12px;color:var(--muted)}
+  .validar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--verde-nevoa);border:1px solid #c5dccd;border-radius:10px;padding:10px 12px}
+  .validar .titulo{font-weight:700;color:var(--verde-saldao);width:100%}
+  .validar .check{display:flex;gap:6px;align-items:center;cursor:pointer}
+  .validar .check input{width:18px;height:18px;accent-color:var(--verde-saldao)}
+  .validar select{padding:5px 8px;font-size:13px}
+  .validar .conta{margin-left:auto;font-weight:600}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+  .st.sem-vend{background:var(--warn-bg);color:var(--warn)}
+  .vend-gestao{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+  .vend-gestao .chip-v{display:inline-flex;align-items:center;gap:4px;background:var(--verde-nevoa);border-radius:999px;padding:3px 4px 3px 10px;font-weight:600}
+  .aviso{background:var(--warn-bg);color:var(--warn);border-radius:var(--r);padding:12px 14px;margin-bottom:12px}
+
+  @media (max-width:640px){
+    .it{grid-template-columns:22px 44px minmax(0,1fr)}
+    .it .thumb{width:44px;height:44px}
+    .it > .it-campos, .it > .num, .it > .it-fim{grid-column:3;justify-items:start;text-align:left}
+    .g-barra .g-resumo{margin-left:0;width:100%}
+    .validar .conta{margin-left:0}
+    .detalhe .itens{position:sticky;left:0;width:calc(100vw - 34px);padding-right:0}
+    header{padding:12px;position:static}
+    .marca img{width:40px;height:40px}
+    .item{grid-template-columns:44px 1fr;}
+    .item .thumb{width:44px;height:44px}
+    .item > :nth-child(3), .item > :nth-child(4){grid-column:2}
+    .itens{padding-left:12px}
+    .esconde-cel{display:none}
+  }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<section id="login" class="hide">
+  <div class="caixa">
+  <img class="selo" src="logo.png" alt="Saldão Minis">
+  <form id="form-login">
+    <h1>Painel de reservas</h1>
+    <p>Entre com o usuário criado no Supabase.</p>
+    <input type="email" id="email" placeholder="E-mail" required autocomplete="username">
+    <input type="password" id="senha" placeholder="Senha" required autocomplete="current-password">
+    <button class="btn pri" type="submit">Entrar</button>
+    <div class="erro" id="erro-login"></div>
+  </form>
+  </div>
+</section>
+
+<!-- APP -->
+<div id="app" class="hide">
+  <header>
+    <div class="marca">
+      <img src="logo.png" alt="">
+      <div>
+        <div class="logo">Saldão Minis</div>
+        <div class="sub">Painel de reservas</div>
+      </div>
+    </div>
+    <div class="esp"></div>
+    <span class="atual" id="atualizado"></span>
+    <button class="btn" data-acao="recarregar">↻ Atualizar</button>
+    <button class="btn pri" data-acao="nova-venda">+ Nova venda</button>
+    <button class="btn" data-acao="excel">⬇ Exportar Excel</button>
+    <button class="btn" data-acao="sair">Sair</button>
+  </header>
+
+  <main>
+    <div class="barra">
+      <div class="chips" id="periodos">
+        <button class="chip" data-periodo="hoje">Hoje</button>
+        <button class="chip" data-periodo="ontem">Ontem</button>
+        <button class="chip" data-periodo="7">7 dias</button>
+        <button class="chip" data-periodo="30">30 dias</button>
+        <button class="chip" data-periodo="tudo">Tudo</button>
+      </div>
+      <input type="date" id="de" title="De"> <span class="muted">até</span> <input type="date" id="ate" title="Até">
+      <select id="f-origem" title="Classificação">
+        <option value="todas">Todas as classificações</option><option value="album">Álbum</option><option value="rifa">Rifa</option><option value="leilao">Leilão</option><option value="venda">Venda direta</option>
+      </select>
+      <select id="f-vend" title="Vendedor"><option value="todos">Todos os vendedores</option></select>
+      <input type="search" id="busca" placeholder="Buscar garagem, telefone, carrinho ou vendedor…">
+    </div>
+
+    <div class="kpis" id="kpis"></div>
+
+    <nav class="abas" id="abas">
+      <button class="aba on" data-aba="compradores">Garagem</button>
+      <button class="aba" data-aba="pagos">Pagos <span class="badge-ok hide" id="badge-pagos"></span></button>
+      <button class="aba" data-aba="vendedores">Vendedores <span class="badge-ok hide" id="badge-vend" title="Carrinhos sem vendedor definido"></span></button>
+      <button class="aba" data-aba="reservas">Todas as reservas</button>
+      <button class="aba" data-aba="dias">Por dia</button>
+      <button class="aba" data-aba="conferir">Conferir <span class="badge hide" id="badge-conf"></span></button>
+      <button class="aba" data-aba="registro">Registro do robô</button>
+    </nav>
+
+    <section id="conteudo"></section>
+  </main>
+</div>
+
+<script>
+(() => {
+  const CFG = window.CONFIG || { SUPABASE_URL: '', SUPABASE_ANON_KEY: 'COLE' };
+  // aceita a URL mesmo se vier com /rest/v1/ ou barra no final
+  CFG.SUPABASE_URL = String(CFG.SUPABASE_URL || '').trim().replace(/\/(rest|auth)\/v1\/?.*$/i, '').replace(/\/+$/, '');
+  CFG.SUPABASE_ANON_KEY = String(CFG.SUPABASE_ANON_KEY || '').trim();
+  const configurado = /^https:\/\/.+\.supabase\.co/.test(CFG.SUPABASE_URL) && !CFG.SUPABASE_ANON_KEY.startsWith('COLE');
+  const $ = s => document.querySelector(s);
+
+  if (!configurado) {
+    document.body.innerHTML = '<div style="padding:40px;max-width:560px;margin:auto;font-family:system-ui"><h2>Falta configurar o painel</h2><p>Abra o arquivo <b>config.js</b> (na mesma pasta do index.html) num editor de texto e preencha <b>SUPABASE_URL</b> e <b>SUPABASE_ANON_KEY</b> (a Publishable key, sb_publishable_...).</p></div>';
+    return;
+  }
+
+  const sb = supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+
+  // ---------------- utilidades ----------------
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const brl = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const dataHora = iso => new Date(iso).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+  const diaChave = d => new Date(d).toLocaleDateString('sv-SE'); // AAAA-MM-DD no fuso local
+  const diaBR = k => k.split('-').reverse().join('/');
+  const foto = (url, cls = 'thumb') => /^https:\/\//.test(url || '')
+    ? `<img class="${cls}" src="${esc(url)}" alt="" loading="lazy">`
+    : `<div class="${cls}">🚗</div>`;
+  const store = {
+    get(k, d) { try { return JSON.parse(localStorage.getItem('saldao.' + k)) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('saldao.' + k, JSON.stringify(v)); } catch {} }
+  };
+  function toast(msg) {
+    const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+    document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
+  }
+  function stChip(status) {
+    const cls = status === 'Reservado' ? 'res' : status.startsWith('Fila') ? 'fila' : status === 'Cancelada' ? 'canc' : 'conf';
+    return `<span class="st ${cls}">${esc(status === 'Cancelada' ? 'Cancelado (desistiu)' : status)}</span>`;
+  }
+  const ORIGENS = { album: 'Álbum', rifa: 'Rifa', leilao: 'Leilão', venda: 'Venda direta' };
+  const origChip = r => `<span class="st orig">${esc(ORIGENS[r.origem] || 'Álbum')}</span>`;
+  const envioDe = r => (r.pagamento === 'pago' ? (r.envio || 'garagem') : null);
+  const envioTexto = r => { const e = envioDe(r); return e === 'enviado' ? 'Enviado' : e === 'garagem' ? 'Na garagem (aguardando envio)' : ''; };
+  const pgChip = r => `<button class="pg ${r.pagamento}" data-acao="pagar" data-id="${r.id}" title="Clique para alternar">${r.pagamento === 'pago' ? '✓ Pago' : 'Pendente'}</button>`;
+
+  // ---------------- estado ----------------
+  const S = {
+    todas: [],
+    aba: store.get('aba', 'compradores'),
+    periodo: store.get('periodo', 'tudo'),
+    busca: '',
+    abertos: new Set(),
+    editando: null,
+    filtroStatus: 'todos',
+    filtroPg: 'todos',
+    registro: [],
+    filtroOrigem: 'todas',
+    filtroEnvio: 'garagem',
+    modal: false,
+    vendedores: [],     // [{id, nome}]
+    temVend: true,      // false = falta rodar o atualizacao-vendedores.sql
+    filtroVend: 'todos',
+    sel: new Set(),     // carrinhos marcados para validar pagamento
+    lote: {},           // por garagem: { origem, vend } aplicados ao confirmar
+    abertosVend: new Set(),
+    editVend: null,
+  };
+  const nomeVend = id => (S.vendedores.find(v => v.id === id) || {}).nome || '';
+  const opcoesVend = (atual, vazio = 'Sem vendedor') =>
+    `<option value="">${vazio}</option>` + S.vendedores.map(v => `<option value="${v.id}" ${v.id === atual ? 'selected' : ''}>${esc(v.nome)}</option>`).join('');
+  const opcoesOrigem = atual => Object.entries(ORIGENS).map(([v, t]) => `<option value="${v}" ${v === (atual || 'album') ? 'selected' : ''}>${t}</option>`).join('');
+
+  // ---------------- período ----------------
+  function aplicarPeriodo(p) {
+    S.periodo = p; store.set('periodo', p);
+    const hoje = new Date(); const k = d => diaChave(d);
+    const menos = n => { const d = new Date(); d.setDate(d.getDate() - n); return d; };
+    if (p === 'hoje') { $('#de').value = k(hoje); $('#ate').value = k(hoje); }
+    else if (p === 'ontem') { $('#de').value = k(menos(1)); $('#ate').value = k(menos(1)); }
+    else if (p === '7') { $('#de').value = k(menos(6)); $('#ate').value = k(hoje); }
+    else if (p === '30') { $('#de').value = k(menos(29)); $('#ate').value = k(hoje); }
+    else if (p === 'tudo') { $('#de').value = ''; $('#ate').value = ''; }
+    document.querySelectorAll('[data-periodo]').forEach(b => b.classList.toggle('on', b.dataset.periodo === p));
+  }
+
+  function noPeriodo(r) {
+    const k = diaChave(r.reservado_em);
+    const de = $('#de').value, ate = $('#ate').value;
+    return (!de || k >= de) && (!ate || k <= ate);
+  }
+  function casaBusca(r) {
+    if (!S.busca) return true;
+    const alvo = `${r.comprador} ${r.telefone} ${r.carrinho} ${r.texto} ${nomeVend(r.vendedor_id)}`.toLowerCase();
+    return S.busca.toLowerCase().split(/\s+/).every(t => alvo.includes(t));
+  }
+  const casaVend = r => S.filtroVend === 'todos' || (S.filtroVend === 'sem' ? !r.vendedor_id : r.vendedor_id === Number(S.filtroVend));
+  const filtradas = () => S.todas.filter(r => noPeriodo(r) && casaBusca(r) && casaVend(r) && (S.filtroOrigem === 'todas' || (r.origem || 'album') === S.filtroOrigem));
+  const ehConferir = r => r.situacao === 'ativa' && r.status.startsWith('Conferir');
+
+  // ---------------- dados ----------------
+  async function carregar() {
+    const todas = [];
+    for (let de = 0; ; de += 1000) {
+      const { data, error } = await sb.from('v_reservas').select('*')
+        .order('reservado_em', { ascending: false }).range(de, de + 999);
+      if (error) { toast('Erro ao carregar: ' + error.message); return; }
+      todas.push(...data.map(r => ({ ...r, valor: r.valor == null ? null : Number(r.valor) })));
+      if (data.length < 1000) break;
+    }
+ // vendedores (tabela nova) + vendedor de cada reserva
+    const vs = await sb.from('vendedores').select('id, nome').order('nome');
+    const mapa = new Map();
+    let erroVend = vs.error;
+    if (!erroVend) {
+      for (let de = 0; ; de += 1000) {
+        const { data, error } = await sb.from('reservas').select('id, vendedor_id').order('id').range(de, de + 999);
+        if (error) { erroVend = error; break; }
+        data.forEach(x => mapa.set(x.id, x.vendedor_id));
+        if (data.length < 1000) break;
+      }
+    }
+    S.temVend = !erroVend;
+    S.vendedores = erroVend ? [] : vs.data;
+    todas.forEach(r => { r.vendedor_id = mapa.get(r.id) ?? null; });
+    S.todas = todas;
+    const reg = await sb.from('capturas').select('*').order('criado_em', { ascending: false }).limit(2000);
+    S.registro = reg.error ? [] : reg.data;
+    $('#atualizado').textContent = 'Atualizado às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    render();
+  }
+
+  function agruparCompradores(lista) {
+    const m = new Map();
+    for (const r of lista) {
+      const c = m.get(r.comprador_id) || { id: r.comprador_id, nome: r.comprador, nomeWhats: r.nome_whatsapp, apelido: r.apelido, telefone: r.telefone, itens: [], qtd: 0, total: 0, pago: 0, pendente: 0, conferir: 0, ultima: r.reservado_em };
+      c.itens.push(r);
+      if (r.vencedora) {
+        c.qtd++; c.total += r.valor || 0;
+        if (r.pagamento === 'pago') c.pago += r.valor || 0; else c.pendente += r.valor || 0;
+      }
+      if (ehConferir(r)) c.conferir++;
+      if (r.reservado_em > c.ultima) c.ultima = r.reservado_em;
+      m.set(r.comprador_id, c);
+    }
+    return [...m.values()].sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
+  }
+
+  function agruparDias(lista) {
+    const m = new Map();
+    for (const r of lista) {
+      if (!r.vencedora) continue;
+      const k = diaChave(r.reservado_em);
+      const d = m.get(k) || { dia: k, reservas: 0, compradores: new Set(), valor: 0, pago: 0 };
+      d.reservas++; d.compradores.add(r.comprador_id); d.valor += r.valor || 0;
+      if (r.pagamento === 'pago') d.pago += r.valor || 0;
+      m.set(k, d);
+    }
+    return [...m.values()].sort((a, b) => b.dia.localeCompare(a.dia));
+  }
+
+  // ---------------- telas ----------------
+  function render() {
+    const lista = filtradas();
+    const venc = lista.filter(r => r.vencedora);
+    const comps = new Set(venc.map(r => r.comprador_id));
+    const total = venc.reduce((s, r) => s + (r.valor || 0), 0);
+    const pago = venc.filter(r => r.pagamento === 'pago').reduce((s, r) => s + (r.valor || 0), 0);
+    const nConf = S.todas.filter(ehConferir).length;
+
+    $('#kpis').innerHTML = `
+      <div class="kpi"><small>Carrinhos reservados</small><b>${venc.length}</b></div>
+      <div class="kpi"><small>Garagens</small><b>${comps.size}</b></div>
+      <div class="kpi destaque"><small>Valor reservado</small><b>${brl(total)}</b></div>
+      <div class="kpi"><small>Recebido</small><b style="color:var(--ok)">${brl(pago)}</b></div>
+      <div class="kpi"><small>A receber</small><b style="color:var(--warn)">${brl(total - pago)}</b></div>
+      <div class="kpi"><small>Cancelados</small><b style="color:var(--muted)">${lista.filter(r => r.situacao === 'cancelada').length}</b></div>
+      <div class="kpi"><small>Para conferir</small><b style="color:${nConf ? 'var(--bad)' : 'inherit'}">${nConf}</b></div>`;
+    const b = $('#badge-conf'); b.textContent = nConf; b.classList.toggle('hide', !nConf);
+    document.querySelectorAll('.aba').forEach(a => a.classList.toggle('on', a.dataset.aba === S.aba));
+
+    const tela = { compradores: telaCompradores, reservas: telaReservas, dias: telaDias, conferir: telaConferir, registro: telaRegistro, pagos: telaPagos, vendedores: telaVendedores }[S.aba];
+    const nSemVend = S.temVend ? S.todas.filter(r => r.vencedora && !r.vendedor_id).length : 0;
+    const bv = $('#badge-vend'); bv.textContent = nSemVend; bv.classList.toggle('hide', !nSemVend);
+    const fv = $('#f-vend');
+    fv.classList.toggle('hide', !S.temVend);
+    fv.innerHTML = `<option value="todos">Todos os vendedores</option><option value="sem">Sem vendedor</option>` +
+      S.vendedores.map(v => `<option value="${v.id}">${esc(v.nome)}</option>`).join('');
+    fv.value = [...fv.options].some(o => o.value === S.filtroVend) ? S.filtroVend : (S.filtroVend = 'todos');
+    const nGaragem = S.todas.filter(r => r.vencedora && envioDe(r) === 'garagem').length;
+    const bp = $('#badge-pagos'); bp.textContent = nGaragem; bp.classList.toggle('hide', !nGaragem);
+    $('#conteudo').innerHTML = tela(lista);
+  }
+
+  // situação única e clara de cada carrinho na garagem
+  function situacao(r) {
+    if (r.situacao === 'cancelada') return ['Cancelado (desistiu)', 'canc'];
+    if (r.status.startsWith('Fila')) return ['Na fila de espera', 'fila'];
+    if (ehConferir(r)) return ['Conferir valor', 'conf'];
+    if (r.pagamento !== 'pago') return ['Aguardando pagamento', 'garagem'];
+    return envioDe(r) === 'enviado' ? ['Pago · enviado', 'enviado'] : ['Pago · na garagem', 'enviado'];
+  }
+  const podeValidar = r => r.vencedora && r.situacao === 'ativa' && r.pagamento !== 'pago' && r.valor != null;
+
+  function itemGaragem(r) {
+    const fila = r.situacao === 'ativa' && r.status.startsWith('Fila');
+    const canc = r.situacao === 'cancelada';
+    const [txt, cls] = situacao(r);
+    const marcado = S.sel.has(r.id);
+    const nota = fila ? 'Outra pessoa reservou antes. Não entra no total.' : canc ? 'O cliente desistiu. Não entra no total.' : '';
+    let link = '';
+    if (canc) link = `<button class="btn link peq" data-acao="reativar" data-id="${r.id}">Reativar</button>`;
+    else if (ehConferir(r)) link = `<button class="btn link peq" data-acao="ir-conferir">Completar dados →</button>`;
+    else if (r.pagamento === 'pago' && envioDe(r) !== 'enviado') link = `<button class="btn link peq" data-acao="pagar" data-id="${r.id}">Desfazer pagamento</button>`;
+    else if (r.pagamento !== 'pago') link = `<button class="btn link peq" data-acao="cancelar" data-id="${r.id}" title="O cliente desistiu da compra">Cliente desistiu</button>`;
+    const campos = r.vencedora && !canc ? `
+          <div class="it-campos">
+            <select data-campo="origem" data-id="${r.id}" title="Classificação">${opcoesOrigem(r.origem)}</select>
+            ${S.temVend ? `<select data-campo="vendedor" data-id="${r.id}" title="Vendedor" class="${r.vendedor_id ? '' : 'vazio-sel'}">${opcoesVend(r.vendedor_id, 'Vendedor?')}</select>` : ''}
+          </div>` : `<div class="it-campos">${origChip(r)}</div>`;
+    return `
+        <div class="it ${fila || canc ? 'apagado' : ''} ${marcado ? 'marcado' : ''}">
+          <div>${podeValidar(r) ? `<input type="checkbox" data-acao="sel" data-id="${r.id}" ${marcado ? 'checked' : ''} title="Marcar como pago">` : ''}</div>
+          ${foto(r.foto_url)}
+          <div style="min-width:0">
+            <div class="nome">${esc(r.carrinho || '(sem carrinho identificado)')}</div>
+            <div class="quando">${dataHora(r.reservado_em)} · “${esc(r.texto)}”</div>
+            ${nota ? `<div class="nota">${nota}</div>` : ''}
+          </div>
+          ${campos}
+          <div class="num"><b>${r.valor == null ? '—' : brl(r.valor)}</b></div>
+          <div class="it-fim"><span class="st ${cls}">${txt}</span>${link}</div>
+        </div>`;
+  }
+
+  function barraValidar(c) {
+    const pend = c.itens.filter(podeValidar);
+    if (!pend.length) return '';
+    const marcados = pend.filter(r => S.sel.has(r.id));
+    const todos = marcados.length === pend.length;
+    const lote = S.lote[c.id] || {};
+    const soma = marcados.reduce((t, r) => t + (r.valor || 0), 0);
+    return `
+          <div class="validar">
+            <div class="titulo">Validar pagamento: marque os carrinhos que o cliente pagou</div>
+            <label class="check"><input type="checkbox" data-acao="sel-todos" data-id="${c.id}" ${todos ? 'checked' : ''}> Todos os pendentes (${pend.length})</label>
+            <select data-lote="origem" data-id="${c.id}" title="Classificação para os marcados">
+              <option value="">Classificação: manter</option>${Object.entries(ORIGENS).map(([v, t]) => `<option value="${v}" ${lote.origem === v ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+            ${S.temVend ? `<select data-lote="vend" data-id="${c.id}" title="Vendedor para os marcados">
+              <option value="">Vendedor: manter</option>${S.vendedores.map(v => `<option value="${v.id}" ${String(lote.vend) === String(v.id) ? 'selected' : ''}>${esc(v.nome)}</option>`).join('')}
+            </select>` : ''}
+            <span class="conta">${marcados.length} marcado(s) · ${brl(soma)}</span>
+            <button class="btn ok" data-acao="confirmar-pag" data-id="${c.id}" ${marcados.length ? '' : 'disabled'}>✓ Confirmar pagamento</button>
+          </div>`;
+  }
+
+  function telaCompradores(lista) {
+    const comps = agruparCompradores(lista);
+    if (!comps.length) return `<div class="card vazio">Nenhuma reserva neste período.</div>`;
+    const linhas = comps.map(c => {
+      const aberto = S.abertos.has(c.id);
+      const semNome = c.nome === 'Sem nome';
+      const itens = aberto ? c.itens.sort((a, b) => a.reservado_em.localeCompare(b.reservado_em)).map(itemGaragem).join('') : '';
+      return `
+        <tr class="linha-comp ${aberto ? 'aberto' : ''}" data-acao="abrir" data-id="${c.id}">
+          <td><span class="seta">▸</span><span class="nome" ${semNome ? 'style="color:var(--bad)"' : ''}>${esc(c.nome)}</span>
+              ${c.conferir ? `<span class="st conf" style="margin-left:6px">${c.conferir} p/ conferir</span>` : ''}
+              <div class="tel" style="margin-left:18px">${esc(c.telefone || 'telefone oculto')}</div></td>
+          <td class="num">${c.qtd}</td>
+          <td class="num"><b>${brl(c.total)}</b></td>
+          <td class="num esconde-cel" style="color:var(--ok)">${brl(c.pago)}</td>
+          <td class="num" style="color:${c.pendente ? 'var(--warn)' : 'var(--muted)'}">${brl(c.pendente)}</td>
+          <td class="esconde-cel tel">${dataHora(c.ultima)}</td>
+        </tr>
+        ${aberto ? `<tr class="detalhe"><td colspan="6"><div class="itens">
+          <div class="g-barra">
+            <button class="btn peq" data-acao="copiar" data-id="${c.id}">📋 Copiar cobrança</button>
+            ${c.telefone ? `<button class="btn peq" data-acao="whats" data-id="${c.id}">💬 Cobrar no WhatsApp</button>` : ''}
+            <span class="sep"></span>
+            ${S.editando === c.id ? '' : `<button class="btn link peq" data-acao="editar" data-id="${c.id}">✏️ Editar nome/telefone</button>`}
+            <span class="g-resumo">${c.qtd} carrinho(s) · <b>${brl(c.total)}</b> · pago <b style="color:var(--ok)">${brl(c.pago)}</b> · a receber <b style="color:var(--warn)">${brl(c.pendente)}</b></span>
+          </div>
+          ${S.editando === c.id ? formEdicao(c) : ''}
+          ${itens}
+          ${barraValidar(c)}
+          </div></td></tr>` : ''}`;
+    }).join('');
+    return `<div class="card tabela"><table>
+      <thead><tr><th>Garagem</th><th class="num">Itens</th><th class="num">Total</th><th class="num esconde-cel">Pago</th><th class="num">A receber</th><th class="esconde-cel">Última reserva</th></tr></thead>
+      <tbody>${linhas}</tbody></table></div>`;
+  }
+
+  // ---------------- vendedores ----------------
+  function telaVendedores(lista) {
+    if (!S.temVend) return `<div class="aviso"><b>Falta um passo no Supabase.</b> Rode o arquivo <b>atualizacao-vendedores.sql</b> no SQL Editor e clique em ↻ Atualizar.</div>`;
+    const gestao = `
+      <div class="vend-gestao">
+        <b>Vendedores:</b>
+        ${S.vendedores.map(v => S.editVend === v.id
+          ? `<span class="chip-v"><input type="text" id="vend-nome-${v.id}" value="${esc(v.nome)}" maxlength="60" style="width:140px;padding:3px 6px">
+               <button class="btn ok peq" data-acao="vend-salvar" data-id="${v.id}">Salvar</button><button class="btn link peq" data-acao="vend-fechar">✕</button></span>`
+          : `<span class="chip-v">${esc(v.nome)} <button class="btn link peq" data-acao="vend-editar" data-id="${v.id}" title="Renomear">✏️</button></span>`).join('')}
+        ${S.vendedores.length ? '' : '<span class="muted">nenhum cadastrado ainda</span>'}
+        <span style="display:inline-flex;gap:6px;margin-left:auto">
+          <input type="text" id="vend-novo" placeholder="Nome do vendedor" maxlength="60" style="width:180px">
+          <button class="btn pri peq" data-acao="vend-novo">+ Adicionar</button>
+        </span>
+      </div>`;
+    const venc = lista.filter(r => r.vencedora);
+    const grupos = new Map();
+    venc.forEach(r => {
+      const k = r.vendedor_id || 0;
+      const g = grupos.get(k) || { id: k, nome: k ? nomeVend(k) : 'Sem vendedor definido', itens: [], total: 0, pago: 0, enviados: 0, origens: {} };
+      g.itens.push(r); g.total += r.valor || 0;
+      if (r.pagamento === 'pago') g.pago += r.valor || 0;
+      if (envioDe(r) === 'enviado') g.enviados++;
+      const o = r.origem || 'album'; g.origens[o] = (g.origens[o] || 0) + 1;
+      grupos.set(k, g);
+    });
+    const ordem = [...grupos.values()].sort((a, b) => (a.id === 0) - (b.id === 0) || b.total - a.total);
+    if (!ordem.length) return `<div class="card" style="margin-bottom:12px">${gestao}</div><div class="card vazio">Nenhuma venda neste período.</div>`;
+    const linhas = ordem.map(g => {
+      const aberto = S.abertosVend.has(g.id);
+      const porOrigem = Object.entries(g.origens).map(([o, n]) => `${ORIGENS[o] || o} ${n}`).join(' · ');
+      const itens = aberto ? g.itens.sort((a, b) => a.reservado_em.localeCompare(b.reservado_em)).map(r => { const [txt, cls] = situacao(r); return `
+          <div class="it" style="grid-template-columns:52px minmax(0,1fr) auto 92px 150px">
+            ${foto(r.foto_url)}
+            <div style="min-width:0"><div class="nome">${esc(r.carrinho || '(sem nome)')}</div>
+              <div class="quando">${esc(r.comprador)} · ${dataHora(r.reservado_em)}</div></div>
+            <div class="it-campos">
+              <select data-campo="origem" data-id="${r.id}" title="Classificação">${opcoesOrigem(r.origem)}</select>
+              <select data-campo="vendedor" data-id="${r.id}" title="Vendedor" class="${r.vendedor_id ? '' : 'vazio-sel'}">${opcoesVend(r.vendedor_id, 'Vendedor?')}</select>
+            </div>
+            <div class="num"><b>${r.valor == null ? '—' : brl(r.valor)}</b></div>
+            <div class="it-fim"><span class="st ${cls}">${txt}</span></div>
+          </div>`; }).join('') : '';
+      return `
+        <tr class="linha-comp ${aberto ? 'aberto' : ''}" data-acao="abrir-vend" data-id="${g.id}">
+          <td><span class="seta">▸</span><span class="nome">${esc(g.nome)}</span>
+            ${g.id ? '' : '<span class="st sem-vend" style="margin-left:6px">definir na validação</span>'}
+            <div class="tel" style="margin-left:18px">${porOrigem}</div></td>
+          <td class="num">${g.itens.length}</td>
+          <td class="num"><b>${brl(g.total)}</b></td>
+          <td class="num" style="color:var(--ok)">${brl(g.pago)}</td>
+          <td class="num" style="color:${g.total - g.pago ? 'var(--warn)' : 'var(--muted)'}">${brl(g.total - g.pago)}</td>
+          <td class="num esconde-cel">${g.enviados}</td>
+        </tr>
+        ${aberto ? `<tr class="detalhe"><td colspan="6"><div class="itens">${itens}</div></td></tr>` : ''}`;
+    }).join('');
+    return `<div class="card" style="margin-bottom:12px">${gestao}</div>
+      <div class="card tabela"><table>
+      <thead><tr><th>Vendedor</th><th class="num">Carrinhos</th><th class="num">Vendido</th><th class="num">Recebido</th><th class="num">A receber</th><th class="num esconde-cel">Enviados</th></tr></thead>
+      <tbody>${linhas}</tbody></table></div>`;
+  }
+
+  async function salvarCampo(id, campo, valor) {
+    const r = porId(id); if (!r) return;
+    const upd = campo === 'origem' ? { origem: valor || 'album' } : { vendedor_id: valor ? Number(valor) : null };
+    Object.assign(r, upd); render();
+    const { error } = await sb.from('reservas').update(upd).eq('id', id);
+    if (error) { toast('Erro: ' + error.message); return carregar(); }
+    toast(campo === 'origem' ? 'Classificação salva' : 'Vendedor salvo');
+  }
+
+  async function confirmarPagamento(cid) {
+    const ids = [...S.sel].filter(id => { const r = porId(id); return r && r.comprador_id === cid && podeValidar(r); });
+    if (!ids.length) return;
+    const lote = S.lote[cid] || {};
+    const upd = { pagamento: 'pago', pago_em: new Date().toISOString(), envio: 'garagem', enviado_em: null };
+    if (lote.origem) upd.origem = lote.origem;
+    if (lote.vend && S.temVend) upd.vendedor_id = Number(lote.vend);
+    const soma = ids.reduce((t, id) => t + (porId(id).valor || 0), 0);
+    const { error } = await sb.from('reservas').update(upd).in('id', ids);
+    if (error) return toast('Erro: ' + error.message);
+    ids.forEach(id => S.sel.delete(id)); delete S.lote[cid];
+    const semVend = S.temVend && !upd.vendedor_id && ids.some(id => !porId(id).vendedor_id);
+    toast(`Pagamento confirmado: ${ids.length} carrinho(s) · ${brl(soma)}${semVend ? ' (faltou definir o vendedor de algum)' : ''}`);
+    carregar();
+  }
+
+  async function salvarVendedor(id) {
+    const campo = id ? $(`#vend-nome-${id}`) : $('#vend-novo');
+    const nome = (campo && campo.value || '').trim();
+    if (!nome) return toast('Digite o nome do vendedor');
+    const q = id ? sb.from('vendedores').update({ nome }).eq('id', id) : sb.from('vendedores').insert({ nome });
+    const { error } = await q;
+    if (error) return toast(/duplicate|unique/i.test(error.message) ? 'Já existe um vendedor com esse nome' : 'Erro: ' + error.message);
+    S.editVend = null;
+    toast(id ? 'Vendedor renomeado' : 'Vendedor adicionado');
+    carregar();
+  }
+
+  function telaReservas(lista) {
+    let l = lista;
+    if (S.filtroStatus === 'reservado') l = l.filter(r => r.status === 'Reservado');
+    if (S.filtroStatus === 'fila') l = l.filter(r => r.status.startsWith('Fila'));
+    if (S.filtroStatus === 'conferir') l = l.filter(ehConferir);
+    if (S.filtroStatus === 'cancelada') l = l.filter(r => r.situacao === 'cancelada');
+    if (S.filtroPg !== 'todos') l = l.filter(r => r.vencedora && r.pagamento === S.filtroPg);
+    const filtros = `
+      <div class="barra">
+        <select id="f-status">
+          ${[['todos','Todos os status'],['reservado','Reservado'],['fila','Fila de espera'],['conferir','Conferir'],['cancelada','Cancelada']]
+            .map(([v,t]) => `<option value="${v}" ${S.filtroStatus===v?'selected':''}>${t}</option>`).join('')}
+        </select>
+        <select id="f-pg">
+          ${[['todos','Pagamento: todos'],['pendente','Pendente'],['pago','Pago']]
+            .map(([v,t]) => `<option value="${v}" ${S.filtroPg===v?'selected':''}>${t}</option>`).join('')}
+        </select>
+        <span class="muted">${l.length} registro(s)</span>
+      </div>`;
+    if (!l.length) return filtros + `<div class="card vazio">Nada encontrado.</div>`;
+    const linhas = l.map(r => `
+      <tr>
+        <td>${foto(r.foto_url)}</td>
+        <td class="tel">${dataHora(r.reservado_em)}</td>
+        <td><span class="nome">${esc(r.comprador)}</span><div class="tel">${esc(r.telefone || '')}</div></td>
+        <td>${esc(r.carrinho || '—')} ${origChip(r)}<div class="tel">“${esc(r.texto)}”</div></td>
+        <td class="tel">${S.temVend ? esc(nomeVend(r.vendedor_id) || '—') : ''}</td>
+        <td class="num">${r.valor == null ? '—' : brl(r.valor)}</td>
+        <td>${stChip(r.status)}</td>
+        <td>${r.vencedora ? pgChip(r) : ''}</td>
+        <td>${r.situacao === 'ativa'
+          ? `<button class="btn link peq" data-acao="cancelar" data-id="${r.id}">Cancelar</button>`
+          : `<button class="btn link peq" data-acao="reativar" data-id="${r.id}">Reativar</button>`}</td>
+      </tr>`).join('');
+    return filtros + `<div class="card tabela"><table>
+      <thead><tr><th></th><th>Data/hora</th><th>Garagem</th><th>Carrinho</th><th>Vendedor</th><th class="num">Valor</th><th>Status</th><th>Pagamento</th><th></th></tr></thead>
+      <tbody>${linhas}</tbody></table></div>`;
+  }
+
+  function telaDias(lista) {
+    const dias = agruparDias(lista);
+    if (!dias.length) return `<div class="card vazio">Nenhuma reserva neste período.</div>`;
+    return `<div class="card tabela"><table>
+      <thead><tr><th>Dia</th><th class="num">Carrinhos</th><th class="num">Garagens</th><th class="num">Valor reservado</th><th class="num">Recebido</th><th class="num">A receber</th></tr></thead>
+      <tbody>${dias.map(d => `<tr>
+        <td><b>${diaBR(d.dia)}</b></td><td class="num">${d.reservas}</td><td class="num">${d.compradores.size}</td>
+        <td class="num"><b>${brl(d.valor)}</b></td><td class="num" style="color:var(--ok)">${brl(d.pago)}</td>
+        <td class="num" style="color:var(--warn)">${brl(d.valor - d.pago)}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function telaConferir() {
+    const l = S.todas.filter(ehConferir).sort((a, b) => a.reservado_em.localeCompare(b.reservado_em));
+    if (!l.length) return `<div class="card vazio">✓ Nada para conferir. Todas as reservas têm carrinho e valor identificados.</div>`;
+    const explica = `<p class="muted" style="margin-top:0">Reservas em que o robô não teve certeza. Ele não inventa dados: complete o carrinho e o valor, ou cancele.
+      <b>Sem foto marcada</b> = a pessoa respondeu “meu” sem marcar a publicação. <b>Sem preço</b> = a legenda da foto não tinha valor.</p>`;
+    return explica + `<div class="card">${l.map(r => `
+      <div class="conf-item">
+        ${foto(r.foto_url)}
+        <div>
+          <div><span class="nome">${esc(r.comprador)}</span> <span class="tel">${esc(r.telefone || '')}</span> · ${stChip(r.publicacao_id ? 'Conferir valor' : 'Conferir')}
+            <span class="muted">${r.publicacao_id ? 'sem preço na legenda' : 'sem foto marcada'}</span></div>
+          <div class="tel">${dataHora(r.reservado_em)} · escreveu “${esc(r.texto)}”${r.legenda ? ` · legenda: “${esc(r.legenda)}”` : ''}</div>
+          <div class="conf-campos">
+            <input type="text" id="c-nome-${r.id}" placeholder="Nome do carrinho" value="${esc(r.carrinho || '')}">
+            <input type="number" id="c-valor-${r.id}" placeholder="Valor R$" step="0.01" min="0" value="${r.valor ?? ''}">
+            <button class="btn ok peq" data-acao="salvar-conf" data-id="${r.id}">Salvar</button>
+            <button class="btn link peq" data-acao="cancelar" data-id="${r.id}">Cancelar reserva</button>
+          </div>
+        </div>
+      </div>`).join('')}</div>`;
+  }
+
+  const TIPOS_REG = {
+    'sem-foto': ['Sem foto marcada', 'conf'],
+    'nao-vendedor': ['Não é foto dos vendedores', 'fila'],
+    'repetido': ['Repetido', 'fila'],
+    'nao-reconhecida': ['Texto não reconhecido', 'conf'],
+    'erro': ['Erro', 'conf'],
+  };
+  function telaRegistro() {
+    const termos = S.busca.toLowerCase().split(/\s+/).filter(Boolean);
+    const l = S.registro.filter(r => termos.every(t => String(r.detalhe || '').toLowerCase().includes(t)));
+    const explica = `<p class="muted" style="margin-top:0">Tudo o que o robô <b>deixou de fora</b> e o motivo. Use a busca acima com o nome do cliente (ex.: “Diego”) para entender por que um carrinho não entrou.
+      Se a pessoa reservou de um jeito que o robô não reconheceu, você pode avisar o cliente ou incluir a palavra na lista do robô.</p>`;
+    if (!l.length) return explica + `<div class="card vazio">${S.busca ? 'Nada encontrado para essa busca.' : 'Nenhum registro ainda.'}</div>`;
+    return explica + `<div class="card tabela"><table>
+      <thead><tr><th>Motivo</th><th>O que aconteceu</th></tr></thead>
+      <tbody>${l.map(r => { const [t, c] = TIPOS_REG[r.tipo] || [r.tipo, 'fila'];
+        return `<tr><td class="reg-tipo"><span class="st ${c}">${esc(t)}</span></td><td>${esc(r.detalhe)}</td></tr>`; }).join('')}</tbody></table></div>`;
+  }
+
+  function telaPagos(lista) {
+    const pagos = lista.filter(r => r.vencedora && r.pagamento === 'pago');
+    const naGaragem = pagos.filter(r => envioDe(r) === 'garagem');
+    const enviados = pagos.filter(r => envioDe(r) === 'enviado');
+    const soma = l => l.reduce((t, r) => t + (r.valor || 0), 0);
+    const resumo = `
+      <div class="resumo-pagos">
+        <div class="kpi"><small>🏠 Na garagem · aguardando envio</small><b style="color:var(--warn)">${naGaragem.length} carrinho(s)</b><span class="tel">${brl(soma(naGaragem))} · ${new Set(naGaragem.map(r => r.comprador_id)).size} garagem(ns)</span></div>
+        <div class="kpi"><small>📦 Concluído / enviado</small><b style="color:var(--ok)">${enviados.length} carrinho(s)</b><span class="tel">${brl(soma(enviados))}</span></div>
+      </div>
+      <div class="barra">
+        <div class="chips">
+          ${[['garagem', 'Na garagem'], ['enviado', 'Enviados'], ['todos', 'Todos os pagos']].map(([v, t]) =>
+            `<button class="chip ${S.filtroEnvio === v ? 'on' : ''}" data-acao="filtro-envio" data-id="${v}">${t}</button>`).join('')}
+        </div>
+      </div>`;
+    const l = S.filtroEnvio === 'todos' ? pagos : pagos.filter(r => envioDe(r) === S.filtroEnvio);
+    if (!l.length) return resumo + `<div class="card vazio">${S.filtroEnvio === 'garagem' ? 'Nenhum carrinho pago aguardando envio.' : 'Nada por aqui neste período.'}</div>`;
+    const grupos = new Map();
+    l.forEach(r => { const g = grupos.get(r.comprador_id) || { id: r.comprador_id, nome: r.comprador, telefone: r.telefone, itens: [] }; g.itens.push(r); grupos.set(r.comprador_id, g); });
+    const html = [...grupos.values()].sort((a, b) => a.nome.localeCompare(b.nome)).map(g => {
+      const aguardando = g.itens.filter(r => envioDe(r) === 'garagem');
+      return `
+      <div class="grupo-pago">
+        <div class="grupo-topo">
+          <span class="nome">${esc(g.nome)}</span><span class="tel">${esc(g.telefone || 'telefone oculto')}</span>
+          ${aguardando.length ? `<button class="btn ok peq" data-acao="enviar-tudo" data-id="${g.id}">📦 Marcar tudo como enviado (${aguardando.length})</button>` : ''}
+          <span class="total-linha">${g.itens.length} carrinho(s) · ${brl(soma(g.itens))}</span>
+        </div>
+        <div class="itens" style="padding:0">
+          ${g.itens.sort((a, b) => a.reservado_em.localeCompare(b.reservado_em)).map(r => { const e = envioDe(r); return `
+          <div class="item">
+            ${foto(r.foto_url)}
+            <div>
+              <div class="nome">${esc(r.carrinho || '(sem nome)')}</div>
+              <div class="quando">${r.vendedor_id ? 'Vendedor: ' + esc(nomeVend(r.vendedor_id)) + ' · ' : ''}Pago em ${r.pago_em ? dataHora(r.pago_em) : '—'}${e === 'enviado' && r.enviado_em ? ` · enviado em ${dataHora(r.enviado_em)}` : ''}</div>
+            </div>
+            <div class="num"><b>${brl(r.valor)}</b></div>
+            <div class="acoes">${origChip(r)}
+              ${e === 'enviado' ? `<span class="st enviado">✓ Concluído / enviado</span>` : `<span class="st garagem">🏠 Na garagem · aguardando envio</span>`}
+              ${e === 'enviado'
+                ? `<button class="btn link peq" data-acao="voltar-garagem" data-id="${r.id}">Voltar p/ garagem</button>`
+                : `<button class="btn peq" data-acao="enviar" data-id="${r.id}">📦 Enviado</button>`}
+            </div>
+          </div>`; }).join('')}
+        </div>
+      </div>`;
+    }).join('');
+    return resumo + `<div class="card">${html}</div>`;
+  }
+
+  async function definirEnvio(ids, enviado) {
+    if (!ids.length) return;
+    const { error } = await sb.from('reservas')
+      .update({ envio: enviado ? 'enviado' : 'garagem', enviado_em: enviado ? new Date().toISOString() : null })
+      .in('id', ids);
+    if (error) return toast('Erro: ' + error.message);
+    toast(enviado ? 'Marcado como enviado' : 'Voltou para a garagem');
+    carregar();
+  }
+
+  // ---------------- nova venda (manual) ----------------
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  function garagensExistentes() {
+    const m = new Map();
+    S.todas.forEach(r => { if (!m.has(r.comprador_id)) m.set(r.comprador_id, { id: r.comprador_id, nome: r.comprador, telefone: r.telefone }); });
+    return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome));
+  }
+  function abrirNovaVenda() {
+    S.modal = true;
+    const agora = new Date(); agora.setMinutes(agora.getMinutes() - agora.getTimezoneOffset());
+    const div = document.createElement('div');
+    div.className = 'modal-fundo'; div.id = 'modal-venda';
+    div.innerHTML = `
+      <form class="modal" id="form-venda" autocomplete="off">
+        <h2>Nova venda</h2>
+        <label>Garagem (comprador)
+          <select id="v-garagem" required>
+            <option value="">Escolha…</option>
+            <option value="nova">+ Nova garagem</option>
+            ${garagensExistentes().map(g => `<option value="${g.id}">${esc(g.nome)}${g.telefone ? ' · ' + esc(g.telefone) : ''}</option>`).join('')}
+          </select>
+        </label>
+        <div class="linha2 hide" id="v-nova">
+          <label>Nome<input type="text" id="v-nome" maxlength="80" placeholder="Nome do cliente"></label>
+          <label>Telefone<input type="text" id="v-tel" inputmode="tel" placeholder="11 99999-9999"></label>
+        </div>
+        <label>Carrinho<input type="text" id="v-carrinho" required maxlength="120" placeholder="Ex.: '85 Honda City Turbo II"></label>
+        <div class="linha2">
+          <label>Valor (R$)<input type="number" id="v-valor" required min="0" step="0.01" placeholder="25,00"></label>
+          <label>Classificação
+            <select id="v-origem">
+              <option value="venda">Venda direta</option><option value="album">Álbum</option><option value="rifa">Rifa</option><option value="leilao">Leilão</option>
+            </select>
+          </label>
+        </div>
+        ${S.temVend ? `<label>Vendedor
+          <select id="v-vend">${opcoesVend(null, 'Definir depois')}</select>
+        </label>` : ''}
+        <label>Data da venda<input type="datetime-local" id="v-data" value="${agora.toISOString().slice(0, 16)}"></label>
+        <label>Foto do carrinho (opcional)<input type="file" id="v-foto" accept="image/*"></label>
+        <img class="previa-foto hide" id="v-previa" alt="">
+        <label class="check"><input type="checkbox" id="v-pago"> Já está pago (vai direto para a garagem, aguardando envio)</label>
+        <div class="erro" id="v-erro"></div>
+        <div class="rodape">
+          <button type="button" class="btn link" data-acao="fechar-venda">Cancelar</button>
+          <button type="submit" class="btn pri" id="v-salvar">Salvar venda</button>
+        </div>
+      </form>`;
+    document.body.appendChild(div);
+    $('#v-garagem').addEventListener('change', e => $('#v-nova').classList.toggle('hide', e.target.value !== 'nova'));
+    $('#v-foto').addEventListener('change', e => {
+      const f = e.target.files[0]; const img = $('#v-previa');
+      if (f) { img.src = URL.createObjectURL(f); img.classList.remove('hide'); } else img.classList.add('hide');
+    });
+    $('#form-venda').addEventListener('submit', e => { e.preventDefault(); salvarVenda(); });
+    div.addEventListener('click', e => { if (e.target === div) fecharNovaVenda(); });
+    setTimeout(() => $('#v-garagem').focus(), 30);
+  }
+  function fecharNovaVenda() { const m = $('#modal-venda'); if (m) m.remove(); S.modal = false; }
+
+  function reduzirFoto(arquivo, max = 900) {
+    return new Promise((ok, falha) => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(b => b ? ok(b) : falha(new Error('não consegui ler a foto')), 'image/jpeg', 0.85);
+      };
+      img.onerror = () => falha(new Error('arquivo de imagem inválido'));
+      img.src = URL.createObjectURL(arquivo);
+    });
+  }
+
+  async function salvarVenda() {
+    const erro = m => { $('#v-erro').textContent = m; $('#v-salvar').disabled = false; $('#v-salvar').textContent = 'Salvar venda'; };
+    const gSel = $('#v-garagem').value;
+    const carrinho = $('#v-carrinho').value.trim();
+    const valor = Number($('#v-valor').value);
+    const origem = $('#v-origem').value;
+    const pago = $('#v-pago').checked;
+    const dataTxt = $('#v-data').value;
+    const quando = dataTxt ? new Date(dataTxt) : new Date();
+    if (!gSel) return erro('Escolha a garagem ou crie uma nova.');
+    if (!carrinho) return erro('Informe o nome do carrinho.');
+    if (!($('#v-valor').value !== '' && valor >= 0)) return erro('Informe o valor.');
+    $('#v-salvar').disabled = true; $('#v-salvar').textContent = 'Salvando…';
+    try {
+      // 1) garagem
+      let compradorId = Number(gSel);
+      if (gSel === 'nova') {
+        const nome = $('#v-nome').value.trim();
+        const telTxt = $('#v-tel').value.trim();
+        const dig = telTxt.replace(/\D/g, '');
+        if (!nome) return erro('Informe o nome da nova garagem.');
+        if (telTxt && (dig.length < 10 || dig.length > 13)) return erro('Telefone inválido. Use DDD + número.');
+        const tel = formatarTel(telTxt);
+        const mesma = tel && garagensExistentes().find(g => g.telefone === tel);
+        if (mesma) compradorId = mesma.id;
+        else {
+          const { data, error } = await sb.from('compradores')
+            .insert({ wa_id: 'manual-' + (dig || uid()), nome, apelido: nome, telefone: tel }).select('id').single();
+          if (error) throw error;
+          compradorId = data.id;
+        }
+      }
+      // 2) foto
+      let foto_url = null;
+      const arq = $('#v-foto').files[0];
+      if (arq) {
+        const blob = await reduzirFoto(arq);
+        const caminho = `manual/${uid()}.jpg`;
+        const up = await sb.storage.from('fotos').upload(caminho, blob, { contentType: 'image/jpeg' });
+        if (up.error) throw new Error('foto: ' + up.error.message);
+        foto_url = sb.storage.from('fotos').getPublicUrl(caminho).data.publicUrl;
+      }
+      // 3) publicação + venda
+      const id = 'manual-' + uid();
+      const { data: pub, error: e1 } = await sb.from('publicacoes')
+        .insert({ msg_id: id, legenda: 'Venda manual (' + (ORIGENS[origem] || origem) + ')', carrinho, valor, foto_url, postado_em: quando.toISOString() })
+        .select('id').single();
+      if (e1) throw e1;
+      const { error: e2 } = await sb.from('reservas').insert({
+        msg_id: id, publicacao_id: pub.id, comprador_id: compradorId, texto: 'Venda manual', carrinho, valor,
+        reservado_em: quando.toISOString(), origem,
+        ...(S.temVend && $('#v-vend') && $('#v-vend').value ? { vendedor_id: Number($('#v-vend').value) } : {}),
+        pagamento: pago ? 'pago' : 'pendente', pago_em: pago ? new Date().toISOString() : null, envio: pago ? 'garagem' : null,
+      });
+      if (e2) throw e2;
+      fecharNovaVenda();
+      toast('Venda incluída');
+      carregar();
+    } catch (e) {
+      erro('Erro ao salvar: ' + (e.message || e));
+    }
+  }
+
+  // ---------------- ações ----------------
+  const porId = id => S.todas.find(r => r.id === Number(id));
+
+  async function definirPagamento(ids, pago) {
+    const { error } = await sb.from('reservas')
+      .update({ pagamento: pago ? 'pago' : 'pendente', pago_em: pago ? new Date().toISOString() : null, envio: pago ? 'garagem' : null, enviado_em: null })
+      .in('id', ids);
+    if (error) return toast('Erro: ' + error.message);
+    toast(pago ? 'Pagamento confirmado' : 'Voltou para pendente');
+    carregar();
+  }
+
+  async function definirSituacao(id, situacao) {
+    if (situacao === 'cancelada' && !confirmarAcao()) return;
+    const { error } = await sb.from('reservas')
+      .update({ situacao, observacao: situacao === 'cancelada' ? 'Cliente desistiu' : null }).eq('id', id);
+    if (error) return toast('Erro: ' + error.message);
+    toast(situacao === 'cancelada' ? 'Cancelado: cliente desistiu (se houver fila, o próximo assume)' : 'Reserva reativada');
+    carregar();
+  }
+  // confirmação sem janela do navegador: segundo clique em até 3s
+  let armado = 0;
+  function confirmarAcao() {
+    if (Date.now() - armado < 3000) { armado = 0; return true; }
+    armado = Date.now(); toast('Clique de novo em Cancelar para confirmar que o cliente desistiu'); return false;
+  }
+
+  async function salvarConferencia(id) {
+    const r = porId(id);
+    const carrinho = $(`#c-nome-${id}`).value.trim();
+    const valorTxt = $(`#c-valor-${id}`).value;
+    const valor = valorTxt === '' ? null : Number(valorTxt);
+    if (!carrinho || valor == null || !(valor >= 0)) return toast('Preencha o nome e o valor');
+
+    if (r.publicacao_id) {
+      // corrige a publicação e todas as reservas dela (inclusive a fila)
+      const e1 = (await sb.from('publicacoes').update({ carrinho, valor }).eq('id', r.publicacao_id)).error;
+      const e2 = (await sb.from('reservas').update({ carrinho, valor }).eq('publicacao_id', r.publicacao_id)).error;
+      if (e1 || e2) return toast('Erro: ' + (e1 || e2).message);
+    } else {
+      // sem foto marcada: cria uma publicação manual para esta reserva
+      const { data: pub, error: e1 } = await sb.from('publicacoes')
+        .insert({ msg_id: 'manual-' + r.id, carrinho, valor, legenda: 'Cadastrado manualmente no painel', postado_em: r.reservado_em })
+        .select('id').single();
+      if (e1) return toast('Erro: ' + e1.message);
+      const e2 = (await sb.from('reservas').update({ publicacao_id: pub.id, carrinho, valor }).eq('id', r.id)).error;
+      if (e2) return toast('Erro: ' + e2.message);
+    }
+    toast('Reserva conferida');
+    carregar();
+  }
+
+  function formEdicao(c) {
+    const nomeAtual = c.apelido || (c.nome !== 'Sem nome' ? c.nome : '');
+    return `
+      <div class="edicao">
+        <div class="nome">Editar garagem</div>
+        <div class="tel">Nome no WhatsApp: ${esc(c.nomeWhats && c.nomeWhats !== 'Sem nome' ? c.nomeWhats : 'não informado pelo WhatsApp')}.
+          O nome e o telefone salvos aqui ficam fixos para as próximas reservas dessa pessoa.</div>
+        <div class="conf-campos">
+          <input type="text" id="e-nome-${c.id}" placeholder="Nome do comprador" value="${esc(nomeAtual)}" maxlength="80">
+          <input type="text" id="e-tel-${c.id}" placeholder="Telefone com DDD" value="${esc(c.telefone || '')}" inputmode="tel" style="max-width:190px">
+          <button class="btn ok peq" data-acao="salvar-comprador" data-id="${c.id}">Salvar</button>
+          <button class="btn link peq" data-acao="fechar-edicao">Cancelar</button>
+        </div>
+      </div>`;
+  }
+
+  function formatarTel(v) {
+    let d = String(v || '').replace(/\D/g, '');
+    if (!d) return null;
+    if (d.startsWith('55') && d.length >= 12) d = d.slice(2);
+    if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+    if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    return d;
+  }
+
+  async function salvarComprador(id) {
+    const nome = $(`#e-nome-${id}`).value.trim();
+    const telTxt = $(`#e-tel-${id}`).value.trim();
+    const dig = telTxt.replace(/\D/g, '');
+    if (telTxt && (dig.length < 10 || dig.length > 13)) return toast('Telefone inválido. Use DDD + número, ex.: 11 99999-9999');
+    const { error } = await sb.from('compradores')
+      .update({ apelido: nome || null, telefone: formatarTel(telTxt) })
+      .eq('id', id);
+    if (error) return toast('Erro: ' + error.message);
+    S.editando = null;
+    toast('Garagem salva');
+    carregar();
+  }
+
+  function compradorPorId(id) {
+    return agruparCompradores(filtradas()).find(c => c.id === Number(id));
+  }
+  function textoCobranca(c) {
+    const pend = c.itens.filter(r => r.vencedora && r.pagamento === 'pendente');
+    const itens = pend.length ? pend : c.itens.filter(r => r.vencedora);
+    const total = itens.reduce((s, r) => s + (r.valor || 0), 0);
+    const primeiro = (c.nome || '').split(' ')[0];
+    return `Olá ${primeiro}! 🚗 Suas reservas no Saldão Minis:\n\n` +
+      itens.map(r => `• ${r.carrinho || 'Carrinho'} – ${brl(r.valor)}`).join('\n') +
+      `\n\n*Total: ${brl(total)}* (${itens.length} ${itens.length === 1 ? 'carrinho' : 'carrinhos'})`;
+  }
+
+  async function copiar(texto) {
+    try { await navigator.clipboard.writeText(texto); toast('Mensagem copiada'); }
+    catch { const t = document.createElement('textarea'); t.value = texto; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); toast('Mensagem copiada'); }
+  }
+
+  function exportarExcel() {
+    if (typeof XLSX === 'undefined') return toast('Biblioteca do Excel não carregou. Verifique a internet.');
+    const lista = filtradas();
+    const comps = agruparCompradores(lista).filter(c => c.qtd);
+    const abaComp = comps.map(c => ({
+      'Garagem': c.nome, 'Telefone': c.telefone || '', 'Itens': c.qtd,
+      'Total (R$)': c.total, 'Pago (R$)': c.pago, 'A receber (R$)': c.pendente,
+      'Carrinhos': c.itens.filter(r => r.vencedora).map(r => r.carrinho).join('; '),
+    }));
+    const abaRes = [...lista].sort((a, b) => a.reservado_em.localeCompare(b.reservado_em)).map(r => ({
+      'Data/hora da reserva': new Date(r.reservado_em), 'Garagem': r.comprador, 'Telefone': r.telefone || '', 'Classificação': ORIGENS[r.origem] || 'Álbum',
+      'Carrinho': r.carrinho || '', 'Vendedor': nomeVend(r.vendedor_id), 'Valor (R$)': r.valor, 'Status': r.status, 'Envio': envioTexto(r),
+      'Pagamento': r.vencedora ? r.pagamento : '', 'Pago em': r.pago_em ? new Date(r.pago_em) : '',
+      'Mensagem': r.texto, 'Legenda da foto': r.legenda || '',
+    }));
+    const abaDia = agruparDias(lista).reverse().map(d => ({
+      'Dia': diaBR(d.dia), 'Carrinhos': d.reservas, 'Garagens': d.compradores.size,
+      'Valor reservado (R$)': d.valor, 'Recebido (R$)': d.pago, 'A receber (R$)': d.valor - d.pago,
+    }));
+    const wb = XLSX.utils.book_new();
+    const add = (linhas, nome, larguras) => {
+      const ws = XLSX.utils.json_to_sheet(linhas.length ? linhas : [{ 'Sem dados': '' }], { cellDates: true, dateNF: 'dd/mm/yyyy hh:mm' });
+      ws['!cols'] = larguras.map(w => ({ wch: w }));
+      XLSX.utils.book_append_sheet(wb, ws, nome);
+    };
+    add(abaComp, 'Garagem', [24, 17, 7, 12, 12, 14, 60]);
+    add(abaRes, 'Reservas', [18, 22, 17, 14, 34, 18, 11, 14, 22, 11, 18, 20, 40]);
+    if (S.temVend) {
+      const m = new Map();
+      lista.filter(r => r.vencedora).forEach(r => {
+        const k = nomeVend(r.vendedor_id) || 'Sem vendedor';
+        const g = m.get(k) || { 'Vendedor': k, 'Carrinhos': 0, 'Vendido (R$)': 0, 'Recebido (R$)': 0, 'A receber (R$)': 0, 'Álbum': 0, 'Rifa': 0, 'Leilão': 0, 'Venda direta': 0 };
+        g['Carrinhos']++; g['Vendido (R$)'] += r.valor || 0;
+        if (r.pagamento === 'pago') g['Recebido (R$)'] += r.valor || 0; else g['A receber (R$)'] += r.valor || 0;
+        g[ORIGENS[r.origem] || 'Álbum']++;
+        m.set(k, g);
+      });
+      add([...m.values()], 'Vendedores', [22, 10, 14, 14, 15, 8, 8, 8, 12]);
+    }
+    add(abaDia, 'Resumo diário', [12, 10, 13, 20, 14, 15]);
+    const sufixo = $('#de').value || $('#ate').value ? `${$('#de').value || 'inicio'}_a_${$('#ate').value || 'hoje'}` : diaChave(new Date());
+    XLSX.writeFile(wb, `reservas-saldao-minis-${sufixo}.xlsx`);
+  }
+
+  // ---------------- eventos ----------------
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-acao],[data-periodo],[data-aba]');
+    if (!el) return;
+    if (el.dataset.periodo) { aplicarPeriodo(el.dataset.periodo); return render(); }
+    if (el.dataset.aba) { S.aba = el.dataset.aba; store.set('aba', S.aba); return render(); }
+    const id = el.dataset.id;
+    switch (el.dataset.acao) {
+      case 'editar': { const n = Number(id); S.editando = n; S.abertos.add(n); S.aba = 'compradores'; render(); setTimeout(() => { const i = $(`#e-nome-${n}`); if (i) i.focus(); }, 30); break; }
+      case 'fechar-edicao': S.editando = null; render(); break;
+      case 'salvar-comprador': salvarComprador(Number(id)); break;
+      case 'abrir': { const n = Number(id); S.abertos.has(n) ? S.abertos.delete(n) : S.abertos.add(n); render(); break; }
+      case 'pagar': { e.stopPropagation(); const r = porId(id); definirPagamento([r.id], r.pagamento !== 'pago'); break; }
+      case 'sel': { const n = Number(id); el.checked ? S.sel.add(n) : S.sel.delete(n); render(); break; }
+      case 'sel-todos': { const c = compradorPorId(id); c.itens.filter(podeValidar).forEach(r => el.checked ? S.sel.add(r.id) : S.sel.delete(r.id)); render(); break; }
+      case 'confirmar-pag': confirmarPagamento(Number(id)); break;
+      case 'ir-conferir': S.aba = 'conferir'; store.set('aba', S.aba); render(); break;
+      case 'abrir-vend': { const n = Number(id); S.abertosVend.has(n) ? S.abertosVend.delete(n) : S.abertosVend.add(n); render(); break; }
+      case 'vend-novo': salvarVendedor(0); break;
+      case 'vend-editar': S.editVend = Number(id); render(); setTimeout(() => { const i = $(`#vend-nome-${id}`); if (i) i.focus(); }, 30); break;
+      case 'vend-salvar': salvarVendedor(Number(id)); break;
+      case 'vend-fechar': S.editVend = null; render(); break;
+      case 'copiar': copiar(textoCobranca(compradorPorId(id))); break;
+      case 'whats': {
+        const c = compradorPorId(id); let tel = (c.telefone || '').replace(/\D/g, '');
+        if (tel.length <= 11) tel = '55' + tel;
+        window.open(`https://wa.me/${tel}?text=${encodeURIComponent(textoCobranca(c))}`, '_blank'); break;
+      }
+      case 'cancelar': definirSituacao(Number(id), 'cancelada'); break;
+      case 'nova-venda': abrirNovaVenda(); break;
+      case 'fechar-venda': fecharNovaVenda(); break;
+      case 'filtro-envio': S.filtroEnvio = id; render(); break;
+      case 'enviar': definirEnvio([Number(id)], true); break;
+      case 'voltar-garagem': definirEnvio([Number(id)], false); break;
+      case 'enviar-tudo': definirEnvio(filtradas().filter(r => r.comprador_id === Number(id) && r.vencedora && envioDe(r) === 'garagem').map(r => r.id), true); break;
+      case 'reativar': definirSituacao(Number(id), 'ativa'); break;
+      case 'salvar-conf': salvarConferencia(Number(id)); break;
+      case 'recarregar': carregar(); break;
+      case 'excel': exportarExcel(); break;
+      case 'sair': sb.auth.signOut().then(() => location.reload()); break;
+    }
+  });
+  document.addEventListener('change', e => {
+    if (e.target.id === 'de' || e.target.id === 'ate') { S.periodo = 'personalizado'; document.querySelectorAll('[data-periodo]').forEach(b => b.classList.remove('on')); render(); }
+    if (e.target.id === 'f-status') { S.filtroStatus = e.target.value; render(); }
+    if (e.target.id === 'f-pg') { S.filtroPg = e.target.value; render(); }
+    if (e.target.id === 'f-origem') { S.filtroOrigem = e.target.value; render(); }
+    if (e.target.id === 'f-vend') { S.filtroVend = e.target.value; render(); }
+    if (e.target.dataset.campo) salvarCampo(Number(e.target.dataset.id), e.target.dataset.campo, e.target.value);
+    if (e.target.dataset.lote) { const cid = Number(e.target.dataset.id); S.lote[cid] = { ...(S.lote[cid] || {}), [e.target.dataset.lote]: e.target.value }; }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.id && /^e-(nome|tel)-/.test(e.target.id)) salvarComprador(Number(e.target.id.split('-').pop()));
+    if (e.key === 'Enter' && e.target.id === 'vend-novo') salvarVendedor(0);
+    if (e.key === 'Enter' && /^vend-nome-/.test(e.target.id || '')) salvarVendedor(Number(e.target.id.split('-').pop()));
+    if (e.key === 'Escape' && S.editVend) { S.editVend = null; render(); return; }
+    if (e.key === 'Escape' && S.modal) { fecharNovaVenda(); return; }
+    if (e.key === 'Escape' && S.editando) { S.editando = null; render(); }
+  });
+  let tBusca; $('#busca').addEventListener('input', e => { clearTimeout(tBusca); tBusca = setTimeout(() => { S.busca = e.target.value.trim(); render(); }, 200); });
+
+  // atualiza sozinho a cada 30s (se você não estiver digitando)
+  setInterval(() => {
+    if ($('#app').classList.contains('hide')) return;
+    const ativo = document.activeElement;
+    if (S.editando || S.modal || S.editVend) return;
+    if (ativo && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ativo.tagName) && ativo.id !== 'busca') return;
+    if (S.aba === 'conferir' && [...document.querySelectorAll('.conf-campos input')].some(i => i.value !== i.defaultValue)) return;
+    carregar();
+  }, 30000);
+
+  // ---------------- login ----------------
+  $('#form-login').addEventListener('submit', async e => {
+    e.preventDefault();
+    $('#erro-login').textContent = '';
+    let error;
+    try {
+      ({ error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#senha').value }));
+    } catch (e) { error = e; }
+    if (!error) return iniciar();
+    const m = String(error.message || error);
+    const traduz = [
+      [/invalid login credentials/i, 'E-mail ou senha incorretos. Confira em Supabase > Authentication > Users (ou redefina a senha lá).'],
+      [/email not confirmed/i, 'Usuário não confirmado. No Supabase > Authentication > Users, clique no usuário e confirme o e-mail (ou crie de novo marcando "Auto Confirm User").'],
+      [/email logins are disabled|provider is not enabled|signups not allowed for this instance/i, 'O login por e-mail está desligado. Em Authentication > Sign In / Providers > Email, deixe o "Email" LIGADO; desligue só "Allow new users to sign up".'],
+      [/invalid api key|no api key|unregistered api key|invalid jwt/i, 'Chave do Supabase inválida no index.html. Use a Publishable key (sb_publishable_...) do mesmo projeto.'],
+      [/invalid path specified/i, 'A URL do Supabase está errada no index.html. Ela deve ser só https://xxxx.supabase.co (sem /rest/v1 nem nada depois).'],
+      [/failed to fetch|networkerror|load failed/i, 'Não consegui falar com o Supabase. Confira o SUPABASE_URL no index.html (https://xxxx.supabase.co) e a internet.'],
+    ];
+    const achou = traduz.find(([re]) => re.test(m));
+    $('#erro-login').textContent = (achou ? achou[1] : 'Erro do Supabase: ' + m) + ' [URL usada: ' + CFG.SUPABASE_URL + ']';
+    console.log('Erro de login:', error);
+  });
+
+  async function iniciar() {
+    const { data } = await sb.auth.getSession();
+    if (!data.session) { $('#login').classList.remove('hide'); $('#app').classList.add('hide'); return; }
+    $('#login').classList.add('hide'); $('#app').classList.remove('hide');
+    aplicarPeriodo(S.periodo === 'personalizado' ? 'tudo' : S.periodo);
+    carregar();
+  }
+  iniciar();
+})();
+</script>
+</body>
+</html>
