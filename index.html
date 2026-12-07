@@ -192,6 +192,12 @@
   .menu-g .cnt{background:var(--gray-bg);border-radius:999px;padding:1px 9px;font-size:12px;flex:none}
   .menu-g .tit{font:700 12px/1 var(--display);text-transform:uppercase;letter-spacing:.5px;color:var(--muted);padding:8px 12px 4px}
   header .btn.on{background:var(--branco-logo);color:var(--verde-saldao)}
+  header .menu-btn{background:var(--branco-logo);color:var(--verde-saldao);position:relative;font-size:15px;padding:9px 16px}
+  header .menu-btn:hover{background:#fff}
+  .ponto{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:999px;background:var(--bad);color:#fff;font-size:11px;line-height:18px;padding:0 5px}
+  .menu-g .sep-m{height:1px;background:var(--line);margin:4px 8px}
+  .menu-g .cnt.alerta{background:var(--bad);color:#fff}
+  .trilha b{color:#fff;font:700 18px/1.2 var(--display)}
   .trilha{color:#d7e6dc;margin:0 0 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:15px}
   .trilha .btn.link{color:#fff;text-decoration:underline}
   .it-fim .data-pg{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
@@ -259,7 +265,7 @@
     </div>
     <div class="esp"></div>
     <span class="atual" id="atualizado"></span>
-    <button class="btn" data-acao="menu" id="btn-guardados">🗂 Guardados ▾</button>
+    <button class="btn menu-btn" data-acao="menu" id="btn-guardados">☰ <span id="menu-atual">Garagem</span> ▾<span class="ponto hide" id="ponto-conf"></span></button>
     <button class="btn" data-acao="recarregar">↻ Atualizar</button>
     <button class="btn pri" data-acao="nova-venda">+ Nova venda</button>
     <button class="btn" data-acao="excel">⬇ Exportar Excel</button>
@@ -286,11 +292,6 @@
 
     <div class="kpis" id="kpis"></div>
 
-    <nav class="abas" id="abas">
-      <button class="aba on" data-aba="compradores">Garagem <span class="badge-ok hide" id="badge-gar" title="Garagens com pagamento pendente"></span></button>
-      <button class="aba" data-aba="vendedores">Vendedores <span class="badge-ok hide" id="badge-vend" title="Carrinhos pendentes sem vendedor"></span></button>
-      <button class="aba" data-aba="conferir">Conferir <span class="badge hide" id="badge-conf"></span></button>
-    </nav>
 
     <section id="conteudo"></section>
   </main>
@@ -472,27 +473,31 @@
       <div class="kpi"><small>A receber</small><b style="color:var(--warn)">${brl(total - pago)}</b></div>
       <div class="kpi"><small>Cancelados</small><b style="color:var(--muted)">${lista.filter(r => r.situacao === 'cancelada').length}</b></div>
       <div class="kpi"><small>Para conferir</small><b style="color:${nConf ? 'var(--bad)' : 'inherit'}">${nConf}</b></div>`;
-    const b = $('#badge-conf'); b.textContent = nConf; b.classList.toggle('hide', !nConf);
-    document.querySelectorAll('.aba').forEach(a => a.classList.toggle('on', a.dataset.aba === S.aba));
+    const pc = $('#ponto-conf'); pc.textContent = nConf; pc.classList.toggle('hide', !nConf);
+    pc.title = nConf + ' para conferir';
 
     if (!TELAS[S.aba]) S.aba = 'compradores';
-    const nSemVend = S.temVend ? S.todas.filter(r => pendente(r) && !r.vendedor_id).length : 0;
-    const nGar = new Set(S.todas.filter(pendente).map(r => r.comprador_id)).size;
-    const bg = $('#badge-gar'); bg.textContent = nGar; bg.classList.toggle('hide', !nGar);
-    const bv = $('#badge-vend'); bv.textContent = nSemVend; bv.classList.toggle('hide', !nSemVend);
     const fv = $('#f-vend');
     fv.classList.toggle('hide', !S.temVend);
     fv.innerHTML = `<option value="todos">Todos os vendedores</option><option value="sem">Sem vendedor</option>` +
       S.vendedores.map(v => `<option value="${v.id}">${esc(v.nome)}</option>`).join('');
     fv.value = [...fv.options].some(o => o.value === S.filtroVend) ? S.filtroVend : (S.filtroVend = 'todos');
     renderMenu(lista);
-    const g = GUARDADOS.find(x => x[0] === S.aba);
-    const trilha = g ? `<div class="trilha">🗂 Guardados › <b>${g[1]}</b> <button class="btn link peq" data-aba="compradores">← voltar para a Garagem</button></div>` : '';
+    const g = GUARDADOS.find(x => x[0] === S.aba), pr = PRINCIPAIS.find(x => x[0] === S.aba);
+    $('#menu-atual').textContent = (g || pr)[1];
+    const trilha = g
+      ? `<div class="trilha">🗂 Guardados › <b>${g[1]}</b> <button class="btn link peq" data-aba="compradores">← voltar para a Garagem</button></div>`
+      : `<div class="trilha"><b>${pr[1]}</b> <span>· ${pr[2]}</span></div>`;
     $('#conteudo').innerHTML = trilha + TELAS[S.aba](lista);
   }
 
   // ---------------- menu Guardados (histórico) ----------------
   const pendente = r => r.vencedora && r.situacao === 'ativa' && r.pagamento !== 'pago';
+  const PRINCIPAIS = [
+    ['compradores', 'Garagem', 'pagamentos pendentes por cliente', () => new Set(S.todas.filter(pendente).map(r => r.comprador_id)).size],
+    ['vendedores', 'Vendedores', 'o que falta receber por vendedor', () => S.temVend ? S.todas.filter(r => pendente(r) && !r.vendedor_id).length : 0],
+    ['conferir', 'Conferir', 'reservas sem carrinho ou sem valor', () => S.todas.filter(ehConferir).length],
+  ];
   const GUARDADOS = [
     ['pagos', 'Pagos', 'Carrinhos pagos: aguardando envio e enviados', l => l.filter(r => r.vencedora && r.pagamento === 'pago').length],
     ['vend-hist', 'Vendedores · histórico', 'O que cada vendedor já recebeu', l => l.filter(r => r.vencedora && r.pagamento === 'pago').length],
@@ -504,10 +509,14 @@
   function renderMenu(lista) {
     const m = $('#menu-g');
     m.classList.toggle('hide', !S.menu);
-    $('#btn-guardados').classList.toggle('on', S.menu || GUARDADOS.some(x => x[0] === S.aba));
     if (!S.menu) return;
-    m.innerHTML = `<div class="tit">Guardados · histórico</div>` + GUARDADOS.map(([k, t, d, n]) => `
-      <button class="mi ${S.aba === k ? 'on' : ''}" data-aba="${k}"><span>${t}<small>${d}</small></span>${n ? `<span class="cnt">${n(lista)}</span>` : ''}</button>`).join('');
+    const DESC = { compradores: 'Clientes com pagamento pendente', vendedores: 'Pendentes por vendedor · número = sem vendedor', conferir: 'Reservas que o robô não identificou' };
+    const item = (k, t, d, n, alerta) => { const v = n ? n(lista) : 0; return `
+      <button class="mi ${S.aba === k ? 'on' : ''}" data-aba="${k}"><span>${t}<small>${d}</small></span>${n && v ? `<span class="cnt ${alerta ? 'alerta' : ''}">${v}</span>` : ''}</button>`; };
+    m.innerHTML = `<div class="tit">Dia a dia</div>` +
+      PRINCIPAIS.map(([k, t, , n]) => item(k, t, DESC[k], n, k === 'conferir')).join('') +
+      `<div class="sep-m"></div><div class="tit">🗂 Guardados · histórico</div>` +
+      GUARDADOS.map(([k, t, d, n]) => item(k, t, d, n)).join('');
   }
 
   const TELAS = {
