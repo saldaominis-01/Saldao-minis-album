@@ -290,7 +290,6 @@
       <input type="search" id="busca" placeholder="Buscar garagem, telefone, carrinho ou vendedor…">
     </div>
 
-    <div class="kpis" id="kpis"></div>
 
 
     <section id="conteudo"></section>
@@ -465,14 +464,17 @@
     const pago = venc.filter(r => r.pagamento === 'pago').reduce((s, r) => s + (r.valor || 0), 0);
     const nConf = S.todas.filter(ehConferir).length;
 
-    $('#kpis').innerHTML = `
+    const kpisHtml = `
+      <div class="kpis">
       <div class="kpi"><small>Carrinhos reservados</small><b>${venc.length}</b></div>
       <div class="kpi"><small>Garagens</small><b>${comps.size}</b></div>
       <div class="kpi destaque"><small>Valor reservado</small><b>${brl(total)}</b></div>
       <div class="kpi"><small>Recebido</small><b style="color:var(--ok)">${brl(pago)}</b></div>
       <div class="kpi"><small>A receber</small><b style="color:var(--warn)">${brl(total - pago)}</b></div>
       <div class="kpi"><small>Cancelados</small><b style="color:var(--muted)">${lista.filter(r => r.situacao === 'cancelada').length}</b></div>
-      <div class="kpi"><small>Para conferir</small><b style="color:${nConf ? 'var(--bad)' : 'inherit'}">${nConf}</b></div>`;
+      <div class="kpi"><small>Para conferir</small><b style="color:${nConf ? 'var(--bad)' : 'inherit'}">${nConf}</b></div>
+      </div>`;
+    S.kpisHtml = kpisHtml;
     const pc = $('#ponto-conf'); pc.textContent = nConf; pc.classList.toggle('hide', !nConf);
     pc.title = nConf + ' para conferir';
 
@@ -494,6 +496,7 @@
   // ---------------- menu Guardados (histórico) ----------------
   const pendente = r => r.vencedora && r.situacao === 'ativa' && r.pagamento !== 'pago';
   const PRINCIPAIS = [
+    ['painel', 'Painel de vendas', 'indicadores do período escolhido', null],
     ['compradores', 'Garagem', 'pagamentos pendentes por cliente', () => new Set(S.todas.filter(pendente).map(r => r.comprador_id)).size],
     ['vendedores', 'Vendedores', 'o que falta receber por vendedor', () => S.temVend ? S.todas.filter(r => pendente(r) && !r.vendedor_id).length : 0],
     ['conferir', 'Conferir', 'reservas sem carrinho ou sem valor', () => S.todas.filter(ehConferir).length],
@@ -510,7 +513,7 @@
     const m = $('#menu-g');
     m.classList.toggle('hide', !S.menu);
     if (!S.menu) return;
-    const DESC = { compradores: 'Clientes com pagamento pendente', vendedores: 'Pendentes por vendedor · número = sem vendedor', conferir: 'Reservas que o robô não identificou' };
+    const DESC = { painel: 'Carrinhos, valores, recebido e a receber', compradores: 'Clientes com pagamento pendente', vendedores: 'Pendentes por vendedor · número = sem vendedor', conferir: 'Reservas que o robô não identificou' };
     const item = (k, t, d, n, alerta) => { const v = n ? n(lista) : 0; return `
       <button class="mi ${S.aba === k ? 'on' : ''}" data-aba="${k}"><span>${t}<small>${d}</small></span>${n && v ? `<span class="cnt ${alerta ? 'alerta' : ''}">${v}</span>` : ''}</button>`; };
     m.innerHTML = `<div class="tit">Dia a dia</div>` +
@@ -520,10 +523,28 @@
   }
 
   const TELAS = {
-    compradores: l => telaCompradores(l), vendedores: l => telaVendedores(l, 'pendente'), conferir: l => telaConferir(l),
+    painel: l => telaPainel(l), compradores: l => telaCompradores(l), vendedores: l => telaVendedores(l, 'pendente'), conferir: l => telaConferir(l),
     pagos: l => telaPagos(l), 'vend-hist': l => telaVendedores(l, 'historico'), cancelados: l => telaCancelados(l),
     reservas: l => telaReservas(l), dias: l => telaDias(l), registro: l => telaRegistro(l),
   };
+
+  // Painel de vendas: indicadores + resumo por classificação
+  function telaPainel(lista) {
+    const venc = lista.filter(r => r.vencedora);
+    const m = new Map();
+    venc.forEach(r => {
+      const k = r.origem || 'album';
+      const g = m.get(k) || { qtd: 0, total: 0, pago: 0 };
+      g.qtd++; g.total += r.valor || 0; if (r.pagamento === 'pago') g.pago += r.valor || 0;
+      m.set(k, g);
+    });
+    const linhas = Object.keys(ORIGENS).filter(k => m.has(k)).map(k => { const g = m.get(k); return `<tr>
+      <td><b>${ORIGENS[k]}</b></td><td class="num">${g.qtd}</td><td class="num"><b>${brl(g.total)}</b></td>
+      <td class="num esconde-cel" style="color:var(--ok)">${brl(g.pago)}</td><td class="num" style="color:var(--warn)">${brl(g.total - g.pago)}</td></tr>`; }).join('');
+    return S.kpisHtml + (linhas ? `<div class="card tabela"><table>
+      <thead><tr><th>Classificação</th><th class="num">Carrinhos</th><th class="num">Valor</th><th class="num esconde-cel">Recebido</th><th class="num">A receber</th></tr></thead>
+      <tbody>${linhas}</tbody></table></div>` : '');
+  }
 
   // situação única e clara de cada carrinho na garagem
   function situacao(r) {
