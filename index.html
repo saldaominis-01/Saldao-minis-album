@@ -249,6 +249,19 @@
   .lb-unid b{min-width:24px;text-align:center;font-size:18px}
   .lb-dica{width:100%;text-align:center;color:#9fb4a6;font-size:12px}
 
+  /* garagens duplicadas */
+  .dup{padding:12px 14px;display:grid;gap:8px;margin-bottom:10px}
+  .dup-topo{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .dup-dica{font-size:12.5px;color:var(--muted)}
+  .dup-l{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer}
+  div.dup-l{grid-template-columns:minmax(0,1fr) auto;cursor:default}
+  .dup-l .tel{white-space:normal}
+  .dup-l.fica{border-color:var(--verde-folha);background:var(--verde-nevoa)}
+  .dup-l input[type=radio]{width:18px;height:18px;accent-color:var(--verde-saldao)}
+  .dup-rodape{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+  .dup-manual{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .campo-m{display:grid;gap:4px;font-size:12.5px;font-weight:600}
+  .campo-m select{width:100%}
   /* data combinada para pagamento */
   .venc{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
   .venc input{padding:4px 6px;font-size:12.5px}
@@ -262,6 +275,9 @@
   .linha-venc{cursor:pointer} .linha-venc:hover{background:var(--verde-nevoa)}
 
   @media (max-width:640px){
+    .dup-manual{grid-template-columns:1fr}
+    .campo-m select{font-size:16px;padding:9px 8px}
+    .dup-rodape .btn.acao{flex:1;padding:11px}
     .it-campos .venc{grid-column:1/-1}
     .venc input{font-size:16px;flex:1}
     .g-barra .venc{width:100%}
@@ -465,6 +481,10 @@
     filtroVenc: 'todos',
     vencDia: '',
     temVenc: true,
+    temMescla: true,
+    mesclados: [],
+    dupPrincipal: {},
+    dupManual: {},
     menu: false,
     editVend: null,
   };
@@ -552,6 +572,10 @@
       if (data.length < 1000) break;
     }
     S.temVenc = !erroVenc;
+    // garagens juntadas (coluna nova compradores.mesclado_em)
+    const mc = await sb.from('compradores').select('id, nome, apelido, telefone, mesclado_em').not('mesclado_em', 'is', null);
+    S.temMescla = !mc.error;
+    S.mesclados = mc.error ? [] : mc.data;
     todas.forEach(r => { r.pagar_em = mv.get(r.id) || null; });
     // unidades por foto (coluna nova publicacoes.quantidade)
     const qtdPub = new Map();
@@ -696,6 +720,7 @@
     ['compradores', 'Garagem', 'pagamentos pendentes por cliente', () => new Set(S.todas.filter(pendente).map(r => r.comprador_id)).size],
     ['vendedores', 'Vendedores', 'o que falta receber por vendedor', () => S.temVend ? S.todas.filter(r => pendente(r) && !r.vendedor_id).length : 0],
     ['conferir', 'Conferir', 'reservas sem carrinho ou sem valor', () => S.todas.filter(ehConferir).length],
+    ['duplicados', 'Garagens duplicadas', 'juntar a mesma pessoa em uma garagem só', () => S.temMescla ? sugestoesDuplicados().length : 0],
   ];
   const GUARDADOS = [
     ['pagos', 'Pagos', 'Carrinhos pagos: aguardando envio e enviados', l => l.filter(r => r.vencedora && r.pagamento === 'pago').length],
@@ -709,11 +734,11 @@
     const m = $('#menu-g');
     m.classList.toggle('hide', !S.menu);
     if (!S.menu) return;
-    const DESC = { painel: 'Carrinhos, valores, recebido e a receber', compradores: 'Clientes com pagamento pendente', vendedores: 'Pendentes por vendedor · número = sem vendedor', conferir: 'Reservas que o robô não identificou' };
+    const DESC = { painel: 'Carrinhos, valores, recebido e a receber', compradores: 'Clientes com pagamento pendente', vendedores: 'Pendentes por vendedor · número = sem vendedor', conferir: 'Reservas que o robô não identificou', duplicados: 'Juntar a mesma pessoa numa garagem só' };
     const item = (k, t, d, n, alerta) => { const v = n ? n(lista) : 0; return `
       <button class="mi ${S.aba === k ? 'on' : ''}" data-aba="${k}"><span>${t}<small>${d}</small></span>${n && v ? `<span class="cnt ${alerta ? 'alerta' : ''}">${v}</span>` : ''}</button>`; };
     m.innerHTML = `<div class="tit">Dia a dia</div>` +
-      PRINCIPAIS.map(([k, t, , n]) => item(k, t, DESC[k], n, k === 'conferir')).join('') +
+      PRINCIPAIS.map(([k, t, , n]) => item(k, t, DESC[k], n, k === 'conferir' || k === 'duplicados')).join('') +
       `<div class="sep-m"></div><div class="tit">🗂 Guardados · histórico</div>` +
       GUARDADOS.map(([k, t, d, n]) => item(k, t, d, n)).join('') +
       `<div class="sep-m"></div><div class="mi-acoes">
@@ -726,7 +751,114 @@
     painel: l => telaPainel(l), compradores: l => telaCompradores(l), vendedores: l => telaVendedores(l, 'pendente'), conferir: l => telaConferir(l),
     pagos: l => telaPagos(l), 'vend-hist': l => telaVendedores(l, 'historico'), cancelados: l => telaCancelados(l),
     reservas: l => telaReservas(l), dias: l => telaDias(l), registro: l => telaRegistro(l),
+    duplicados: () => telaDuplicados(),
   };
+
+  // ---------------- garagens duplicadas (juntar) ----------------
+  const normNome = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const chaveTel = t => { const d = String(t || '').replace(/\D/g, ''); return d.length >= 8 ? d.slice(-8) : ''; };
+  function resumoGaragens() {
+    const m = new Map();
+    S.todas.forEach(r => {
+      const g = m.get(r.comprador_id) || { id: r.comprador_id, nome: r.comprador, telefone: r.telefone, n: 0, total: 0, ultima: r.reservado_em };
+      g.n++; if (r.vencedora) g.total += r.valor || 0;
+      if (r.reservado_em > g.ultima) g.ultima = r.reservado_em;
+      m.set(r.comprador_id, g);
+    });
+    return m;
+  }
+  // agrupa clientes com o mesmo telefone (últimos 8 dígitos) ou exatamente o mesmo nome
+  function sugestoesDuplicados() {
+    const gar = resumoGaragens();
+    const pai = new Map([...gar.keys()].map(k => [k, k]));
+    const raiz = k => { while (pai.get(k) !== k) k = pai.get(k); return k; };
+    const motivo = new Map();
+    const unir = (a, b, por) => { const ra = raiz(a), rb = raiz(b); if (ra !== rb) pai.set(rb, ra); motivo.set(a, (motivo.get(a) || new Set()).add(por)); motivo.set(b, (motivo.get(b) || new Set()).add(por)); };
+    const porTel = new Map(), porNome = new Map();
+    for (const g of gar.values()) {
+      const t = chaveTel(g.telefone);
+      if (t) { if (porTel.has(t)) unir(porTel.get(t), g.id, 'mesmo telefone'); else porTel.set(t, g.id); }
+      const n = normNome(g.nome);
+      if (n && n !== 'sem nome' && n.length >= 4) { if (porNome.has(n)) unir(porNome.get(n), g.id, 'mesmo nome'); else porNome.set(n, g.id); }
+    }
+    const grupos = new Map();
+    for (const k of gar.keys()) { const r = raiz(k); if (!grupos.has(r)) grupos.set(r, []); grupos.get(r).push(gar.get(k)); }
+    const ignorados = new Set(store.get('dup-ignorados', []));
+    return [...grupos.values()].filter(l => l.length > 1).map(l => {
+      // principal sugerida: tem nome, tem telefone, mais reservas
+      l.sort((a, b) => (a.nome === 'Sem nome') - (b.nome === 'Sem nome') || !a.telefone - !b.telefone || b.n - a.n || a.id - b.id);
+      const chave = l.map(g => g.id).sort((a, b) => a - b).join('-');
+      const motivos = new Set(); l.forEach(g => (motivo.get(g.id) || []).forEach(x => motivos.add(x)));
+      return { chave, itens: l, motivos: [...motivos] };
+    }).filter(g => !ignorados.has(g.chave));
+  }
+
+  function telaDuplicados() {
+    if (!S.temMescla) return `<div class="aviso"><b>Falta um passo no Supabase.</b> Rode o arquivo <b>atualizacao-juntar-garagens.sql</b> no SQL Editor e clique em ↻.</div>`;
+    const gar = resumoGaragens();
+    const linhaG = g => `<div><b>${esc(g.nome)}</b> <span class="tel">${esc(g.telefone || 'telefone oculto')}</span>
+      <div class="tel">${g.n} reserva(s) · ${brl(g.total)} · última em ${dataHora(g.ultima)}</div></div>`;
+    const sug = sugestoesDuplicados();
+    const blocoSug = sug.length ? sug.map(s => {
+      const pr = S.dupPrincipal[s.chave] || s.itens[0].id;
+      return `
+      <div class="card dup">
+        <div class="dup-topo"><b>Parecem a mesma pessoa</b> ${s.motivos.map(m => `<span class="st garagem">${m}</span>`).join(' ')}</div>
+        <div class="dup-dica">Escolha a garagem que <b>fica</b>. As outras passam as reservas para ela.</div>
+        ${s.itens.map(g => `
+        <label class="dup-l ${g.id === pr ? 'fica' : ''}">
+          <input type="radio" name="pr-${s.chave}" data-dup-pr="${s.chave}" value="${g.id}" ${g.id === pr ? 'checked' : ''}>
+          ${linhaG(g)}
+          <span class="st ${g.id === pr ? 'enviado' : 'fila'}">${g.id === pr ? 'fica' : 'junta'}</span>
+        </label>`).join('')}
+        <div class="dup-rodape">
+          <button class="btn link peq" data-acao="ignorar-dup" data-id="${s.chave}">Não são a mesma pessoa</button>
+          <button class="btn acao" data-acao="juntar-grupo" data-id="${s.chave}">🔗 Juntar ${s.itens.length} garagens</button>
+        </div>
+      </div>`; }).join('') : `<div class="card vazio">✓ Nenhuma garagem parecida encontrada (mesmo telefone ou mesmo nome).</div>`;
+    const opcoes = (sel, fora) => `<option value="">Escolha…</option>` + [...gar.values()].sort((a, b) => a.nome.localeCompare(b.nome))
+      .filter(g => g.id !== fora).map(g => `<option value="${g.id}" ${g.id === sel ? 'selected' : ''}>${esc(g.nome)}${g.telefone ? ' · ' + esc(g.telefone) : ''} (${g.n})</option>`).join('');
+    const manual = `
+      <div class="card dup">
+        <div class="dup-topo"><b>Juntar manualmente</b></div>
+        <div class="dup-dica">Use quando a mesma pessoa aparece com nomes e telefones diferentes.</div>
+        <div class="dup-manual">
+          <label class="campo-m">Garagem que fica<select data-dup-man="fica">${opcoes(S.dupManual.fica)}</select></label>
+          <label class="campo-m">Garagem duplicada (some da lista)<select data-dup-man="sai">${opcoes(S.dupManual.sai, S.dupManual.fica)}</select></label>
+        </div>
+        <div class="dup-rodape"><button class="btn acao" data-acao="juntar-manual" ${S.dupManual.fica && S.dupManual.sai ? '' : 'disabled'}>🔗 Juntar</button></div>
+      </div>`;
+    const feitos = S.mesclados.length ? `
+      <div class="card dup">
+        <div class="dup-topo"><b>Já juntadas</b> <span class="tel">as próximas reservas dessas pessoas vão direto para a garagem principal</span></div>
+        ${S.mesclados.map(d => `
+        <div class="dup-l">
+          <div><b>${esc(d.apelido || d.nome || 'Sem nome')}</b> <span class="tel">${esc(d.telefone || '')}</span>
+            <div class="tel">→ juntada em <b>${esc((gar.get(d.mesclado_em) || {}).nome || 'garagem #' + d.mesclado_em)}</b></div></div>
+          <button class="btn link peq" data-acao="desfazer-mescla" data-id="${d.id}">Desfazer</button>
+        </div>`).join('')}
+      </div>` : '';
+    return `<p class="sobre-verde" style="margin-top:0">Quando a mesma pessoa aparece em duas garagens (por exemplo, uma "Sem nome" e outra com nome), junte as duas aqui. As reservas, os pagamentos e os vendedores são mantidos, e dá para desfazer depois.</p>
+      <div class="sobre-verde" style="font-weight:700;margin:4px 0 8px">Sugestões (${sug.length})</div>${blocoSug}
+      <div style="height:14px"></div>${manual}<div style="height:14px"></div>${feitos}`;
+  }
+
+  async function juntar(principal, duplicados) {
+    if (!principal || !duplicados.length) return;
+    const nome = (resumoGaragens().get(principal) || {}).nome || 'garagem principal';
+    const { data, error } = await sb.rpc('mesclar_garagens', { principal, duplicados });
+    if (error) return toast('Erro: ' + error.message);
+    toast(`Garagens juntadas: ${data ?? 0} reserva(s) foram para ${nome}`);
+    duplicados.forEach(id => { S.abertos.delete(id); S.sel.forEach(x => { const r = porId(x); if (r && r.comprador_id === id) S.sel.delete(x); }); });
+    S.dupManual = {};
+    carregar();
+  }
+  async function desfazerMescla(id) {
+    const { data, error } = await sb.rpc('desfazer_mescla', { duplicado: id });
+    if (error) return toast('Erro: ' + error.message);
+    toast(`Separada de novo: ${data ?? 0} reserva(s) voltaram`);
+    carregar();
+  }
 
   // Painel de vendas: indicadores + resumo por classificação
   function telaPainel(lista) {
@@ -834,6 +966,7 @@
           return `<button class="chip ${S.filtroVenc === v ? 'on' : ''} ${v === 'atrasado' && n ? 'alerta' : ''}" data-acao="f-venc" data-id="${v}">${t}<small>${n}</small></button>`; }).join('')}
         ${S.filtroVenc === 'dia' && S.vencDia ? `<button class="chip on" data-acao="f-venc" data-id="dia">📅 ${diaBR(S.vencDia)}</button>` : ''}</div>`;
     if (!comps.length) return seg + `<div class="card vazio">${S.filtroVenc !== 'todos' ? 'Nenhuma cobrança para esse filtro de data.' : '✓ Nenhuma garagem com pagamento pendente neste período.<br>Os pagos e cancelados ficam em <b>🗂 Guardados</b>, no alto da tela.'}</div>`;
+    const suspeitos = S.temMescla ? new Set(sugestoesDuplicados().flatMap(g => g.itens.map(x => x.id))) : new Set();
     const proxVenc = c => c.itens.filter(r => pendente(r) && r.pagar_em).map(r => r.pagar_em).sort()[0];
     const linhas = comps.map(c => {
       const aberto = S.abertos.has(c.id);
@@ -843,6 +976,7 @@
         <tr class="linha-comp ${aberto ? 'aberto' : ''}" data-acao="abrir" data-id="${c.id}">
           <td><span class="seta">▸</span><span class="nome" ${semNome ? 'style="color:var(--bad)"' : ''}>${esc(c.nome)}</span>
               ${c.conferir ? `<span class="st conf" style="margin-left:6px">${c.conferir} p/ conferir</span>` : ''}
+              ${suspeitos.has(c.id) ? `<span class="st garagem" style="margin-left:6px" title="Veja em ☰ › Garagens duplicadas">possível duplicada</span>` : ''}
               <div class="tel" style="margin-left:18px">${esc(c.telefone || 'telefone oculto')}</div>
               ${proxVenc(c) ? `<div style="margin:3px 0 0 18px">${vencChip({ pagar_em: proxVenc(c), pagamento: 'pendente' })}</div>` : ''}
               ${jaPagos.get(c.id) ? `<div class="mais-pagos">+ ${jaPagos.get(c.id)} já pago(s) em Guardados › Pagos</div>` : ''}</td>
@@ -858,6 +992,7 @@
             ${S.temVenc ? `<label class="venc" title="Aplica a mesma data a todos os carrinhos pendentes desta garagem">📅 Combinar todos para
               <input type="date" data-venc-gar="${c.id}" value="${(() => { const d = [...new Set(c.itens.filter(pendente).map(r => r.pagar_em))]; return d.length === 1 && d[0] ? d[0] : ''; })()}"></label>` : ''}
             ${S.editando === c.id ? '' : `<button class="btn link peq" data-acao="editar" data-id="${c.id}">✏️ Editar nome/telefone</button>`}
+            ${S.temMescla ? `<button class="btn link peq" data-acao="ir-juntar" data-id="${c.id}" title="A mesma pessoa aparece em outra garagem">🔗 Juntar com outra garagem</button>` : ''}
             <span class="g-resumo">${c.qtd} carrinho(s) pendente(s) · a receber <b style="color:var(--warn)">${brl(c.pendente)}</b></span>
           </div>
           ${S.editando === c.id ? formEdicao(c) : ''}
@@ -1551,6 +1686,12 @@
       case 'filtros': S.filtrosAbertos = !S.filtrosAbertos; render(); break;
       case 'limpar-filtros': S.filtroOrigem = 'todas'; S.filtroVend = 'todos'; S.filtroVenc = 'todos'; S.vencDia = ''; $('#f-origem').value = 'todas'; aplicarPeriodo('tudo'); render(); break;
       case 'f-status': S.filtroStatus = id; render(); break;
+      case 'juntar-grupo': { const g = sugestoesDuplicados().find(x => x.chave === id); if (!g) break;
+        const pr = Number(S.dupPrincipal[id] || g.itens[0].id); juntar(pr, g.itens.map(x => x.id).filter(x => x !== pr)); break; }
+      case 'juntar-manual': juntar(Number(S.dupManual.fica), [Number(S.dupManual.sai)]); break;
+      case 'ignorar-dup': store.set('dup-ignorados', [...store.get('dup-ignorados', []), id]); toast('Ok, não vou mais sugerir essas garagens'); render(); break;
+      case 'desfazer-mescla': desfazerMescla(Number(id)); break;
+      case 'ir-juntar': S.dupManual = { fica: Number(id) }; S.aba = 'duplicados'; store.set('aba', S.aba); window.scrollTo(0, 0); render(); break;
       case 'f-venc': S.filtroVenc = S.filtroVenc === id && id !== 'todos' ? 'todos' : id; render(); break;
       case 'ir-venc': S.filtroVenc = id; S.aba = 'compradores'; store.set('aba', S.aba); window.scrollTo(0, 0); render(); break;
       case 'foto': abrirFoto(Number(id)); break;
@@ -1591,6 +1732,8 @@
     if (e.target.id === 'f-pg') { S.filtroPg = e.target.value; render(); }
     if (e.target.id === 'f-origem') { S.filtroOrigem = e.target.value; render(); }
     if (e.target.id === 'f-vend') { S.filtroVend = e.target.value; render(); }
+    if (e.target.dataset.dupPr) { S.dupPrincipal[e.target.dataset.dupPr] = Number(e.target.value); render(); }
+    if (e.target.dataset.dupMan) { S.dupManual[e.target.dataset.dupMan] = e.target.value ? Number(e.target.value) : null; if (S.dupManual.sai === S.dupManual.fica) S.dupManual.sai = null; render(); }
     if (e.target.id === 'f-venc') { S.filtroVenc = e.target.value; render(); }
     if (e.target.id === 'f-venc-dia') { S.vencDia = e.target.value; S.filtroVenc = 'dia'; render(); }
     if (e.target.dataset.vencGar) combinarGaragem(Number(e.target.dataset.vencGar), e.target.value);
