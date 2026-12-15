@@ -275,6 +275,11 @@
   .linha-venc{cursor:pointer} .linha-venc:hover{background:var(--verde-nevoa)}
 
   @media (max-width:640px){
+    .resumo-pagos.tres{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+    .resumo-pagos.tres .kpi{padding:10px 8px}
+    .resumo-pagos.tres .kpi small{font-size:10px;letter-spacing:.2px;display:block;min-height:26px}
+    .resumo-pagos.tres .kpi b{font-size:15px}
+    .resumo-pagos.tres .kpi .tel{font-size:11px}
     .dup-manual{grid-template-columns:1fr}
     .campo-m select{font-size:16px;padding:9px 8px}
     .dup-rodape .btn.acao{flex:1;padding:11px}
@@ -482,6 +487,10 @@
     vencDia: '',
     temVenc: true,
     temMescla: true,
+    temRep: true,
+    mesRep: null,
+    filtroRep: 'todos',
+    repData: {},
     mesclados: [],
     dupPrincipal: {},
     dupManual: {},
@@ -575,6 +584,16 @@
     // garagens juntadas (coluna nova compradores.mesclado_em)
     const mc = await sb.from('compradores').select('id, nome, apelido, telefone, mesclado_em').not('mesclado_em', 'is', null);
     S.temMescla = !mc.error;
+    // repasse aos vendedores (colunas novas reservas.repasse / repasse_em)
+    const mr = new Map(); let erroRep = null;
+    for (let de = 0; ; de += 1000) {
+      const { data, error } = await sb.from('reservas').select('id, repasse, repasse_em').not('repasse', 'is', null).order('id').range(de, de + 999);
+      if (error) { erroRep = error; break; }
+      data.forEach(x => mr.set(x.id, x));
+      if (data.length < 1000) break;
+    }
+    S.temRep = !erroRep;
+    todas.forEach(r => { const x = mr.get(r.id); r.repasse = x ? x.repasse : null; r.repasse_em = x ? x.repasse_em : null; });
     S.mesclados = mc.error ? [] : mc.data;
     todas.forEach(r => { r.pagar_em = mv.get(r.id) || null; });
     // unidades por foto (coluna nova publicacoes.quantidade)
@@ -724,7 +743,7 @@
   ];
   const GUARDADOS = [
     ['pagos', 'Pagos', 'Carrinhos pagos: aguardando envio e enviados', l => l.filter(r => r.vencedora && r.pagamento === 'pago').length],
-    ['vend-hist', 'Vendedores · histórico', 'O que cada vendedor já recebeu', l => l.filter(r => r.vencedora && r.pagamento === 'pago').length],
+    ['vend-hist', 'Vendedores · repasse', 'Pagos por mês · número = repasse pendente', () => S.todas.filter(r => r.vencedora && r.situacao === 'ativa' && r.pagamento === 'pago' && r.repasse !== 'feito').length],
     ['cancelados', 'Cancelados', 'Clientes que desistiram (dá para reativar)', l => l.filter(r => r.situacao === 'cancelada').length],
     ['reservas', 'Todas as reservas', 'Lista completa, com filtros', l => l.length],
     ['dias', 'Por dia', 'Resumo diário de vendas', null],
@@ -749,10 +768,104 @@
 
   const TELAS = {
     painel: l => telaPainel(l), compradores: l => telaCompradores(l), vendedores: l => telaVendedores(l, 'pendente'), conferir: l => telaConferir(l),
-    pagos: l => telaPagos(l), 'vend-hist': l => telaVendedores(l, 'historico'), cancelados: l => telaCancelados(l),
+    pagos: l => telaPagos(l), 'vend-hist': () => telaRepasse(), cancelados: l => telaCancelados(l),
     reservas: l => telaReservas(l), dias: l => telaDias(l), registro: l => telaRegistro(l),
     duplicados: () => telaDuplicados(),
   };
+
+  // ---------------- repasse aos vendedores (histórico mensal) ----------------
+  const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const mesDe = r => r.pago_em ? diaChave(r.pago_em).slice(0, 7) : 'sem-data';
+  const nomeMes = k => k === 'sem-data' ? 'Sem data' : `${MESES[Number(k.slice(5, 7)) - 1]}/${k.slice(0, 4)}`;
+  const repFeito = r => r.repasse === 'feito';
+  const repChip = r => repFeito(r)
+    ? `<span class="st enviado">💸 Repasse feito${r.repasse_em ? ' · ' + diaBR(diaChave(r.repasse_em)) : ''}</span>`
+    : `<span class="st garagem">⏳ Repasse pendente</span>`;
+  function telaRepasse() {
+    if (!S.temVend) return `<div class="aviso"><b>Falta um passo no Supabase.</b> Rode o arquivo <b>atualizacao-vendedores.sql</b> no SQL Editor e clique em ↻.</div>`;
+    // o histórico de repasse vai pelo MÊS DO PAGAMENTO (o período do topo não vale aqui)
+    const todosPagos = S.todas.filter(r => r.vencedora && r.situacao === 'ativa' && r.pagamento === 'pago' && casaBusca(r) && casaVend(r)
+      && (S.filtroOrigem === 'todas' || (r.origem || 'album') === S.filtroOrigem));
+    const meses = [...new Set(todosPagos.map(mesDe))].sort().reverse();
+    if (!S.mesRep || (S.mesRep !== 'todos' && !meses.includes(S.mesRep))) S.mesRep = meses.includes(hojeK().slice(0, 7)) ? hojeK().slice(0, 7) : (meses[0] || 'todos');
+    const doMes = S.mesRep === 'todos' ? todosPagos : todosPagos.filter(r => mesDe(r) === S.mesRep);
+    const soma = l => l.reduce((t, r) => t + (r.valor || 0), 0);
+    const pendRep = doMes.filter(r => !repFeito(r)), feitoRep = doMes.filter(repFeito);
+    const aviso = !S.temRep ? `<div class="aviso">Para marcar o repasse, rode o <b>atualizacao-repasse.sql</b> no Supabase e clique em ↻.</div>` : '';
+    const chipsMes = `<div class="seg">${[...meses.map(m => [m, nomeMes(m)]), ['todos', 'Todos os meses']].map(([v, t]) =>
+      `<button class="chip ${S.mesRep === v ? 'on' : ''}" data-acao="mes-rep" data-id="${v}">${t}</button>`).join('')}</div>`;
+    const filtroRep = `<div class="seg">${[['todos', 'Todos', doMes], ['pendente', '⏳ Repasse pendente', pendRep], ['feito', '💸 Repasse feito', feitoRep]].map(([v, t, l]) =>
+      `<button class="chip ${S.filtroRep === v ? 'on' : ''} ${v === 'pendente' && l.length ? 'alerta' : ''}" data-acao="filtro-rep" data-id="${v}">${t}<small>${l.length}</small></button>`).join('')}</div>`;
+    const resumo = `
+      <div class="resumo-pagos tres">
+        <div class="kpi"><small>Recebido dos clientes · ${S.mesRep === 'todos' ? 'todos os meses' : nomeMes(S.mesRep)}</small><b>${brl(soma(doMes))}</b><span class="tel">${doMes.length} carrinho(s)</span></div>
+        <div class="kpi"><small>⏳ Repasse pendente</small><b style="color:var(--warn)">${brl(soma(pendRep))}</b><span class="tel">${pendRep.length} carrinho(s)</span></div>
+        <div class="kpi"><small>💸 Repasse feito</small><b style="color:var(--ok)">${brl(soma(feitoRep))}</b><span class="tel">${feitoRep.length} carrinho(s)</span></div>
+      </div>`;
+    const intro = `<p class="sobre-verde" style="margin-top:0">Carrinhos <b>pagos pelos clientes</b>, separados pelo <b>mês do pagamento</b>. Marque <b>repasse feito</b> quando o vendedor receber o dinheiro. Nada é apagado: os meses anteriores ficam guardados aqui.</p>`;
+    const l = S.filtroRep === 'pendente' ? pendRep : S.filtroRep === 'feito' ? feitoRep : doMes;
+    if (!doMes.length) return aviso + intro + chipsMes + `<div class="card vazio">Nenhum pagamento ${S.mesRep === 'todos' ? 'registrado' : 'em ' + nomeMes(S.mesRep)}.</div>`;
+    const grupos = new Map();
+    doMes.forEach(r => {
+      const k = r.vendedor_id || 0;
+      const g = grupos.get(k) || { id: k, nome: k ? nomeVend(k) : 'Sem vendedor definido', todos: [], pend: 0, feito: 0, nPend: 0 };
+      g.todos.push(r);
+      if (repFeito(r)) g.feito += r.valor || 0; else { g.pend += r.valor || 0; g.nPend++; }
+      grupos.set(k, g);
+    });
+    const ordem = [...grupos.values()].filter(g => g.todos.some(r => l.includes(r)))
+      .sort((a, b) => (a.id === 0) - (b.id === 0) || b.pend - a.pend || b.feito - a.feito);
+    const linhas = ordem.map(g => {
+      const chave = 'r' + g.id;
+      const aberto = S.abertosVend.has(chave);
+      const itensG = g.todos.filter(r => l.includes(r)).sort((a, b) => String(a.pago_em).localeCompare(String(b.pago_em)));
+      const pendG = g.todos.filter(r => !repFeito(r));
+      const dataRep = S.repData[g.id] || hojeK();
+      const itens = aberto ? `
+          ${S.temRep && pendG.length ? `<div class="validar">
+            <div class="titulo">Repasse para ${esc(g.nome)}: ${pendG.length} carrinho(s) · ${brl(soma(pendG))}</div>
+            <label class="check" style="cursor:default">Data do repasse <input type="date" data-rep-data="${g.id}" value="${dataRep}" max="${hojeK()}"></label>
+            <button class="btn ok" data-acao="repasse-tudo" data-id="${g.id}">💸 Marcar repasse feito de tudo</button>
+          </div>` : ''}
+          ${itensG.map(r => `
+          <div class="it v">
+            ${fotoR(r)}
+            <div style="min-width:0"><div class="nome">${esc(nomeC(r, '(sem nome)'))}</div>
+              <div class="quando">${esc(r.comprador)} · pago em ${r.pago_em ? diaBR(diaChave(r.pago_em)) : '—'}</div></div>
+            <div class="it-campos">
+              <select data-campo="vendedor" data-id="${r.id}" title="Vendedor" class="${r.vendedor_id ? '' : 'vazio-sel'}">${opcoesVend(r.vendedor_id, 'Vendedor?')}</select>
+            </div>
+            <div class="num"><b>${brl(r.valor)}</b></div>
+            <div class="it-fim">${repChip(r)}
+              ${!S.temRep ? '' : repFeito(r)
+                ? `<button class="btn link peq" data-acao="repasse" data-id="${r.id}" data-rep="pendente">Desfazer repasse</button>`
+                : `<button class="btn acao" data-acao="repasse" data-id="${r.id}" data-rep="feito">💸 Repasse feito</button>`}
+            </div>
+          </div>`).join('')}` : '';
+      return `
+        <tr class="linha-comp ${aberto ? 'aberto' : ''}" data-acao="abrir-vend" data-id="${chave}">
+          <td><span class="seta">▸</span><span class="nome">${esc(g.nome)}</span>
+            ${g.id ? '' : '<span class="st sem-vend" style="margin-left:6px">defina o vendedor</span>'}
+            <div class="tel" style="margin-left:18px">${g.todos.length} carrinho(s) · recebido ${brl(g.pend + g.feito)}</div></td>
+          <td class="num" style="color:${g.pend ? 'var(--warn)' : 'var(--muted)'}"><b>${brl(g.pend)}</b>${g.nPend ? `<div class="tel">${g.nPend} carrinho(s)</div>` : ''}</td>
+          <td class="num esconde-cel" style="color:var(--ok)">${brl(g.feito)}</td>
+        </tr>
+        ${aberto ? `<tr class="detalhe"><td colspan="3"><div class="itens">${itens}</div></td></tr>` : ''}`;
+    }).join('');
+    return aviso + intro + chipsMes + resumo + filtroRep + (ordem.length ? `
+      <div class="card tabela"><table>
+      <thead><tr><th>Vendedor</th><th class="num">⏳ A repassar</th><th class="num esconde-cel">💸 Repassado</th></tr></thead>
+      <tbody>${linhas}</tbody></table></div>` : `<div class="card vazio">Nada nesse filtro.</div>`);
+  }
+  async function definirRepasse(ids, feito, dia) {
+    if (!S.temRep) return toast('Falta rodar o atualizacao-repasse.sql no Supabase');
+    if (!ids.length) return;
+    const quando = feito ? new Date(`${dia || hojeK()}T12:00:00`).toISOString() : null;
+    const { error } = await sb.from('reservas').update({ repasse: feito ? 'feito' : 'pendente', repasse_em: quando }).in('id', ids);
+    if (error) return toast('Erro: ' + error.message);
+    toast(feito ? `Repasse feito: ${ids.length} carrinho(s)${dia && dia !== hojeK() ? ' em ' + diaBR(dia) : ''}` : 'Repasse voltou para pendente');
+    carregar();
+  }
 
   // ---------------- garagens duplicadas (juntar) ----------------
   const normNome = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1036,7 +1149,9 @@
     const ordem = [...grupos.values()].sort((a, b) => (a.id === 0) - (b.id === 0) || b.total - a.total);
     const intro = hist
       ? `<p class="sobre-verde" style="margin-top:0">Tudo o que já foi pago, por vendedor. Aqui fica o histórico; dá para corrigir o vendedor ou a classificação se precisar.</p>`
-      : `<p class="sobre-verde" style="margin-top:0">Só o que ainda <b>não foi pago</b>. Quando o pagamento é confirmado na Garagem, o carrinho sai daqui e vai para <b>🗂 Guardados › Vendedores · histórico</b>.</p>`;
+      : `<p class="sobre-verde" style="margin-top:0">Só o que os clientes ainda <b>não pagaram</b>. Quando o pagamento é confirmado na Garagem, o carrinho sai daqui e vai para <b>🗂 Guardados › Vendedores · repasse</b>.</p>` +
+        (() => { const pr = S.todas.filter(r => r.vencedora && r.situacao === 'ativa' && r.pagamento === 'pago' && r.repasse !== 'feito');
+          return pr.length ? `<div class="seg"><button class="chip alerta" data-aba="vend-hist">💸 Repasse pendente aos vendedores: ${brl(pr.reduce((t, r) => t + (r.valor || 0), 0))}<small>${pr.length}</small></button></div>` : ''; })();
     if (!ordem.length) return gestao + intro + `<div class="card vazio">${hist ? 'Nenhum pagamento neste período.' : '✓ Nada pendente neste período.'}</div>`;
     const ab = hist ? 'h' : 'p';
     const linhas = ordem.map(g => {
@@ -1342,6 +1457,7 @@
             <div>
               <div class="nome">${esc(nomeC(r, '(sem nome)'))}</div>
               <div class="quando">${r.vendedor_id ? 'Vendedor: ' + esc(nomeVend(r.vendedor_id)) : (S.temVend ? '<span style="color:var(--warn)">sem vendedor</span>' : '')}${e === 'enviado' && r.enviado_em ? ` · enviado em ${dataHora(r.enviado_em)}` : ''}</div>
+              ${S.temRep ? `<div style="margin-top:4px">${repChip(r)}</div>` : ''}
               <label class="it-fim" style="justify-items:start;margin-top:4px"><span class="data-pg">Pago em <input type="date" data-campo="pago_em" data-id="${r.id}" value="${r.pago_em ? diaChave(r.pago_em) : ''}" max="${diaChave(new Date())}"></span></label>
             </div>
             <div class="num"><b>${brl(r.valor)}</b></div>
@@ -1514,7 +1630,8 @@
 
   async function definirPagamento(ids, pago) {
     const { error } = await sb.from('reservas')
-      .update({ pagamento: pago ? 'pago' : 'pendente', pago_em: pago ? new Date().toISOString() : null, envio: pago ? 'garagem' : null, enviado_em: null })
+      .update({ pagamento: pago ? 'pago' : 'pendente', pago_em: pago ? new Date().toISOString() : null, envio: pago ? 'garagem' : null, enviado_em: null,
+        ...(S.temRep && !pago ? { repasse: null, repasse_em: null } : {}) })
       .in('id', ids);
     if (error) return toast('Erro: ' + error.message);
     toast(pago ? 'Pagamento confirmado' : 'Voltou para pendente');
@@ -1632,6 +1749,8 @@
       'Data/hora da reserva': new Date(r.reservado_em), 'Garagem': r.comprador, 'Telefone': r.telefone || '', 'Classificação': ORIGENS[r.origem] || 'Álbum',
       'Carrinho': r.carrinho || '', 'Vendedor': nomeVend(r.vendedor_id), 'Valor (R$)': r.valor, 'Status': r.status, 'Envio': envioTexto(r),
       'Pagar em': r.pagar_em ? diaBR(r.pagar_em) : '',
+      'Repasse': r.vencedora && r.pagamento === 'pago' ? (r.repasse === 'feito' ? 'Feito' : 'Pendente') : '',
+      'Repasse em': r.repasse_em ? new Date(r.repasse_em) : '',
       'Pagamento': r.vencedora ? r.pagamento : '', 'Pago em': r.pago_em ? new Date(r.pago_em) : '',
       'Mensagem': r.texto, 'Legenda da foto': r.legenda || '',
     }));
@@ -1646,7 +1765,7 @@
       XLSX.utils.book_append_sheet(wb, ws, nome);
     };
     add(abaComp, 'Garagem', [24, 17, 7, 12, 12, 14, 60]);
-    add(abaRes, 'Reservas', [18, 22, 17, 14, 34, 18, 11, 14, 22, 11, 11, 18, 20, 40]);
+    add(abaRes, 'Reservas', [18, 22, 17, 14, 34, 18, 11, 14, 22, 11, 11, 10, 14, 18, 20, 40]);
     if (S.temVend) {
       const m = new Map();
       lista.filter(r => r.vencedora).forEach(r => {
@@ -1658,6 +1777,16 @@
         m.set(k, g);
       });
       add([...m.values()], 'Vendedores', [22, 10, 14, 14, 15, 8, 8, 8, 12]);
+      // histórico de repasse por mês do pagamento (todos os meses, sem o filtro de período)
+      const mr = new Map();
+      S.todas.filter(r => r.vencedora && r.situacao === 'ativa' && r.pagamento === 'pago').forEach(r => {
+        const k = mesDe(r) + '|' + (nomeVend(r.vendedor_id) || 'Sem vendedor');
+        const g = mr.get(k) || { 'Mês do pagamento': nomeMes(mesDe(r)), 'Vendedor': nomeVend(r.vendedor_id) || 'Sem vendedor', 'Carrinhos': 0, 'Recebido (R$)': 0, 'Repasse pendente (R$)': 0, 'Repasse feito (R$)': 0, _k: mesDe(r) };
+        g['Carrinhos']++; g['Recebido (R$)'] += r.valor || 0;
+        if (r.repasse === 'feito') g['Repasse feito (R$)'] += r.valor || 0; else g['Repasse pendente (R$)'] += r.valor || 0;
+        mr.set(k, g);
+      });
+      add([...mr.values()].sort((a, b) => b._k.localeCompare(a._k) || a['Vendedor'].localeCompare(b['Vendedor'])).map(({ _k, ...x }) => x), 'Repasse por mês', [16, 22, 10, 14, 20, 18]);
     }
     add(abaDia, 'Resumo diário', [12, 10, 13, 20, 14, 15]);
     const sufixo = $('#de').value || $('#ate').value ? `${$('#de').value || 'inicio'}_a_${$('#ate').value || 'hoje'}` : diaChave(new Date());
@@ -1688,6 +1817,13 @@
       case 'f-status': S.filtroStatus = id; render(); break;
       case 'juntar-grupo': { const g = sugestoesDuplicados().find(x => x.chave === id); if (!g) break;
         const pr = Number(S.dupPrincipal[id] || g.itens[0].id); juntar(pr, g.itens.map(x => x.id).filter(x => x !== pr)); break; }
+      case 'mes-rep': S.mesRep = id; render(); break;
+      case 'filtro-rep': S.filtroRep = id; render(); break;
+      case 'repasse': definirRepasse([Number(id)], el.dataset.rep === 'feito'); break;
+      case 'repasse-tudo': { const k = Number(id);
+        const ids = S.todas.filter(r => r.vencedora && r.situacao === 'ativa' && r.pagamento === 'pago' && r.repasse !== 'feito' && (r.vendedor_id || 0) === k
+          && (S.mesRep === 'todos' || mesDe(r) === S.mesRep) && casaBusca(r) && casaVend(r) && (S.filtroOrigem === 'todas' || (r.origem || 'album') === S.filtroOrigem)).map(r => r.id);
+        definirRepasse(ids, true, S.repData[k]); break; }
       case 'juntar-manual': juntar(Number(S.dupManual.fica), [Number(S.dupManual.sai)]); break;
       case 'ignorar-dup': store.set('dup-ignorados', [...store.get('dup-ignorados', []), id]); toast('Ok, não vou mais sugerir essas garagens'); render(); break;
       case 'desfazer-mescla': desfazerMescla(Number(id)); break;
@@ -1732,6 +1868,7 @@
     if (e.target.id === 'f-pg') { S.filtroPg = e.target.value; render(); }
     if (e.target.id === 'f-origem') { S.filtroOrigem = e.target.value; render(); }
     if (e.target.id === 'f-vend') { S.filtroVend = e.target.value; render(); }
+    if (e.target.dataset.repData) { S.repData[Number(e.target.dataset.repData)] = e.target.value; }
     if (e.target.dataset.dupPr) { S.dupPrincipal[e.target.dataset.dupPr] = Number(e.target.value); render(); }
     if (e.target.dataset.dupMan) { S.dupManual[e.target.dataset.dupMan] = e.target.value ? Number(e.target.value) : null; if (S.dupManual.sai === S.dupManual.fica) S.dupManual.sai = null; render(); }
     if (e.target.id === 'f-venc') { S.filtroVenc = e.target.value; render(); }
